@@ -2550,8 +2550,7 @@
         }
         #${PANEL_ID}.docked{
             width:100%;min-width:0;max-width:none;
-            background:transparent;border:none;border-radius:0;box-shadow:none;
-            border-top:1px solid var(--border)
+            background:transparent;border:none;border-radius:0;box-shadow:none
         }
         #${PANEL_ID} .pheader{display:none}
         #${PANEL_ID}.docked .pheader{cursor:default;gap:4px;padding:8px 2px 4px;background:transparent;border-bottom:none}
