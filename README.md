@@ -24,8 +24,7 @@ Opening Brave or Chrome later from the Dock does not include the extension. Run 
 
 The panel is part of the grok.com sidebar, not a floating card. It shows one Usage card.
 
-- Collapsed: the word Usage and a muted percentage beside it. Click that row to expand.
-- Expanded: a large white used percentage, the weekly bar, and the product split (Chat, Grok Build, Grok Bot, and any other product with usage).
+- The row shows the word Usage in the same type as the Chats and Bots headers, with a muted percentage beside it. Click it to open grok.com's own Usage screen, the native usage bar. Click again while that screen is open to close it.
 - Product id 9 is labeled Grok Bot.
 - The card hides when the sidebar is collapsed to a narrow rail.
 
@@ -35,7 +34,7 @@ Usage numbers come from grok.com’s own weekly credits response and refresh in 
 
 - Docked into the left sidebar, directly above the account tile.
 - Weekly Usage only. The separate Grok Bot bar, Current model chips, light-mode button, SuperGrok badge, refresh button, minimize button, reset line, and dropdown arrow are not shown.
-- Collapsed percentage stays small and muted. The large white percentage appears only when the card is expanded.
+- The percentage stays small and muted. The card does not expand. A click opens grok.com's Usage dialog.
 - Colors follow grok.com’s dark sidebar.
 
 `manifest.json` loads `userscript.js` on `https://grok.com/*` at document start, in the page’s main world.

@@ -37,6 +37,128 @@
         return window;
     }
 
+    // Opens grok.com's own Settings → Usage screen by clicking the page's controls.
+    // Do not patch globalThis.TURBOPACK or module factories. That aborts the page loader.
+    const NATIVE_USAGE_TABS = { usage: 1, 'team-usage': 1, 'team-billing-usage': 1 };
+    const SETTINGS_MENU_LABELS = { Settings: 1, '设置': 1, '設定': 1 };
+    let nativeUsageBusy = false;
+
+    function settingsDialogEl() {
+        return document.querySelector('[data-analytics-name="settings"][role="dialog"]');
+    }
+
+    function usageScreenOpen() {
+        if (!officialSettingsOpen()) return false;
+        let tab = '';
+        try { tab = new URLSearchParams(window.location.search).get('_s') || ''; } catch (err) { tab = ''; }
+        return !!NATIVE_USAGE_TABS[tab];
+    }
+
+    function accountTrigger() {
+        return document.querySelector('[data-account-trigger]');
+    }
+
+    function settingsMenuItem() {
+        const items = document.querySelectorAll('[role="menuitem"]');
+        for (let i = 0; i < items.length; i++) {
+            const text = (items[i].textContent || '').replace(/\s+/g, ' ').trim();
+            if (SETTINGS_MENU_LABELS[text]) return items[i];
+        }
+        return null;
+    }
+
+    function usageTabEl() {
+        const dlg = settingsDialogEl() || document;
+        return dlg.querySelector('[data-settings-tab="usage"]')
+            || dlg.querySelector('[data-settings-tab="team-billing-usage"]')
+            || dlg.querySelector('[data-settings-tab="team-usage"]');
+    }
+
+    function waitForEl(pred, ms) {
+        const start = Date.now();
+        return new Promise((resolve) => {
+            (function tick() {
+                let found = null;
+                try { found = pred(); } catch (err) { found = null; }
+                if (found) return resolve(found);
+                if (Date.now() - start >= ms) return resolve(null);
+                setTimeout(tick, 40);
+            })();
+        });
+    }
+
+    function dismissAccountMenu(trigger) {
+        if (trigger && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+    }
+
+    async function clickSettingsMenu() {
+        const trigger = accountTrigger();
+        if (!trigger) return false;
+        if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+        const item = await waitForEl(settingsMenuItem, 1200);
+        if (!item) {
+            dismissAccountMenu(trigger);
+            return false;
+        }
+        item.click();
+        return true;
+    }
+
+    async function openNativeUsageAsync() {
+        if (usageScreenOpen()) {
+            const trigger = accountTrigger();
+            if (!trigger) return;
+            if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+            await waitForEl(() => !officialSettingsOpen() || settingsMenuItem(), 400);
+            if (!officialSettingsOpen()) {
+                dismissAccountMenu(trigger);
+                return;
+            }
+            const item = settingsMenuItem();
+            if (item) item.click();
+            else dismissAccountMenu(trigger);
+            return;
+        }
+
+        if (!officialSettingsOpen()) {
+            const opened = await clickSettingsMenu();
+            if (!opened) return;
+            const dlg = await waitForEl(() => officialSettingsOpen() ? settingsDialogEl() : null, 2000);
+            if (!dlg) return;
+        }
+
+        const tab = await waitForEl(usageTabEl, 2000);
+        if (tab) tab.click();
+    }
+
+    function quietAccountMenu(on) {
+        const id = 'gqp-nav-quiet-style';
+        if (on && !document.getElementById(id)) {
+            const style = document.createElement('style');
+            style.id = id;
+            style.textContent = 'html.gqp-nav-quiet [role="menu"]{visibility:hidden!important}';
+            (document.head || document.documentElement).appendChild(style);
+        }
+        document.documentElement.classList.toggle('gqp-nav-quiet', !!on);
+    }
+
+    function openNativeUsage() {
+        if (nativeUsageBusy) return;
+        nativeUsageBusy = true;
+        quietAccountMenu(true);
+        openNativeUsageAsync().catch(() => { /* leave the page alone */ }).finally(() => {
+            const trigger = accountTrigger();
+            if (trigger && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+            waitForEl(() => {
+                const t = accountTrigger();
+                return !t || t.getAttribute('aria-expanded') !== 'true';
+            }, 400).finally(() => {
+                quietAccountMenu(false);
+                nativeUsageBusy = false;
+            });
+        });
+    }
+
     // ─── Model detection from UI (credit: inspired by lqzone's Grok Rate Limit Display) ───
     const MODEL_MAP = {
         "Grok 4.3 (beta)": "grok-420-computer-use-sa",
@@ -279,7 +401,7 @@
         build: LANG === 'zh' ? '构建' : 'Build',
         heavy: LANG === 'zh' ? '重度' : 'Heavy',
         usageTitle: LANG === 'zh' ? '用量' : 'Usage',
-        cardToggle: LANG === 'zh' ? '点击展开或收起' : 'Click to expand or collapse',
+        cardToggle: LANG === 'zh' ? '查看用量' : 'View usage',
         botTitle: LANG === 'zh' ? 'Grok Bot' : 'Grok Bot',
         botInfo: LANG === 'zh'
             ? 'Grok Bot 使用单独的每周限额，重置时间独立。'
@@ -1607,71 +1729,15 @@
     }
 
     function buildUsageSection(usage, sub) {
-        let html = `<div class="gqp-section gqp-usage-sec"><div class="gqp-sec-title">${L.usageTitle}</div>`;
-        if (!usage || typeof usage.percent !== 'number') {
-            // Free / guest: soft empty card; paid: retry hint
-            html += `<div class="gqp-usage-card gqp-usage-empty">`;
-            html += `<div class="gqp-hint" style="padding:2px 0;font-style:normal;line-height:1.45">${usageEmptyHint(sub)}</div>`;
-            html += `</div></div>`;
-            return html;
-        }
-        const pct = usage.percent;
-        const open = cfg.cardOpen('usage');
-        html = `<div class="gqp-section gqp-usage-sec${open ? '' : ' is-compact'}" data-card="usage">`;
-        html += cardHead(L.usageTitle, `${pct}%`, '');
-
-        html += `<div class="gqp-usage-card">`;
-        // Big remaining + used summary (like Grok SuperGrok weekly limit header)
-        html += `<div class="gqp-usage-hero">`;
-        html += `<div class="gqp-usage-big">${pct}<span class="gqp-usage-unit">%</span></div>`;
-        html += `<div class="gqp-usage-hero-meta">`;
-        html += `<div class="gqp-usage-hero-label">${L.usedLabel}</div>`;
-        html += `</div></div>`;
-
-        // Match Grok official usage bar DOM:
-        // flex h-5 w-full gap-px | segments width:% electric-blue / opacity | flex-1 remainder track
-        const products = (usage.productUsage || []).filter(p => (p.usagePercent || 0) > 0)
-            .sort((a, b) => (b.usagePercent || 0) - (a.usagePercent || 0));
-        const nSeg = products.length || (pct > 0 ? 1 : 0);
-        html += `<div class="gqp-progress" title="${pct}%">`;
-        if (products.length > 0) {
-            products.forEach((p, i) => {
-                const alpha = SEGMENT_OPACITIES[Math.min(i, SEGMENT_OPACITIES.length - 1)];
-                const name = productLabel(p);
-                const isFirst = i === 0;
-                const isLastUsed = i === products.length - 1 && pct >= 100;
-                let rad = 'gqp-seg-mid';
-                if (isFirst && isLastUsed) rad = 'gqp-seg-only';
-                else if (isFirst) rad = 'gqp-seg-start';
-                else if (isLastUsed) rad = 'gqp-seg-end';
-                html += `<div class="gqp-product-seg ${rad}" style="width:${p.usagePercent}%;background-color:${electricBlue(alpha)}" title="${name}: ${p.usagePercent}%"></div>`;
-            });
-        } else if (pct > 0) {
-            const rad = pct >= 100 ? 'gqp-seg-only' : 'gqp-seg-start';
-            html += `<div class="gqp-product-seg ${rad}" style="width:${pct}%;background-color:${electricBlue(1)}"></div>`;
-        }
-        // Unused remainder (official: flex-1 bg-surface-l3 rounded-l-sm rounded-r-md)
-        if (pct < 100) {
-            const remRad = nSeg === 0 ? 'gqp-seg-only' : 'gqp-seg-rest';
-            html += `<div class="gqp-progress-rest ${remRad}"></div>`;
-        }
-        html += `</div>`;
-
-        if (products.length > 0) {
-            html += `<div class="gqp-products">`;
-            products.forEach((p, i) => {
-                const alpha = SEGMENT_OPACITIES[Math.min(i, SEGMENT_OPACITIES.length - 1)];
-                const color = electricBlue(alpha);
-                const name = productLabel(p);
-                html += `<div class="gqp-product-item"><span class="gqp-dot" style="background:${color}"></span>`;
-                html += `<span class="gqp-product-name">${name}</span><span class="gqp-product-pct">${p.usagePercent}%</span></div>`;
-            });
-            html += `</div>`;
-        } else if (pct > 0) {
-            html += `<div class="gqp-hint" style="margin-top:6px">${L.noProducts}</div>`;
-        }
-
-        html += `</div></div>`;
+        const known = usage && typeof usage.percent === 'number';
+        const pct = known ? Math.max(0, Math.min(100, usage.percent)) : null;
+        const brief = pct == null ? '—' : `${pct}%`;
+        const tip = pct == null ? usageEmptyHint(sub) : L.cardToggle;
+        let html = `<div class="gqp-section gqp-usage-sec is-compact" data-card="usage">`;
+        html += cardHead(L.usageTitle, brief, tip);
+        html += `<div class="gqp-usage-card"><div class="gqp-progress"${pct == null ? '' : ` title="${pct}%"`}>`;
+        if (pct > 0) html += `<div class="gqp-product-seg" style="width:${pct}%"></div>`;
+        html += `</div></div></div>`;
         return html;
     }
 
@@ -2432,7 +2498,11 @@
             const card = e.target && e.target.closest ? e.target.closest('[data-card]') : null;
             if (!card || !panel.contains(card)) return;
             const key = card.getAttribute('data-card');
-            if (key !== 'usage' && key !== 'bot') return;
+            if (key === 'usage') {
+                openNativeUsage();
+                return;
+            }
+            if (key !== 'bot') return;
             cfg.toggleCard(key);
             updateContent({ silent: true });
         });
@@ -2597,15 +2667,15 @@
         #${PANEL_ID} .loading{padding:10px 2px;color:var(--hint);font-size:12.5px}
         #${PANEL_ID} .gqp-section{margin-bottom:10px}
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
-        #${PANEL_ID} .gqp-sec-title{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--hint);margin-bottom:7px;padding-left:1px}
+        #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
-        #${PANEL_ID} .is-compact .gqp-usage-hero,
-        #${PANEL_ID} .is-compact .gqp-products,
-        #${PANEL_ID} .is-compact .gqp-reset-line,
-        #${PANEL_ID} .is-compact .gqp-usage-card .gqp-hint{display:none}
+        #${PANEL_ID} .gqp-usage-hero,
+        #${PANEL_ID} .gqp-products,
+        #${PANEL_ID} .gqp-reset-line,
+        #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
         #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 1px 2px;background:transparent;border-color:transparent}
         #${PANEL_ID} [data-card]{cursor:pointer}
@@ -2620,10 +2690,10 @@
         #${PANEL_ID} .gqp-usage-hero-label{font-size:12px;font-weight:600;color:var(--card-text)}
         #${PANEL_ID} .gqp-usage-hero-sub{font-size:11px;color:var(--card-hint);margin-top:2px}
 
-        /* Official Grok usage bar */
-        #${PANEL_ID} .gqp-progress{display:flex;align-items:stretch;width:100%;height:20px;gap:1px}
-        #${PANEL_ID} .gqp-product-seg{height:100%;min-width:2px;flex-shrink:0;transition:width .3s ease}
-        #${PANEL_ID} .gqp-progress-rest{flex:1;min-width:2px;background:var(--card-track);transition:flex .3s ease}
+        /* One continuous bar. Used portion is grok.com chat blue (#1084fe). */
+        #${PANEL_ID} .gqp-progress{display:flex;align-items:stretch;width:100%;height:8px;gap:0;border-radius:999px;overflow:hidden;background:var(--card-track)}
+        #${PANEL_ID} .gqp-product-seg{height:100%;min-width:0;flex-shrink:0;background:#1084fe}
+        #${PANEL_ID} .gqp-progress-rest{flex:1;min-width:0;background:transparent}
         #${PANEL_ID} .gqp-seg-start{border-radius:6px 2px 2px 6px}
         #${PANEL_ID} .gqp-seg-mid{border-radius:2px}
         #${PANEL_ID} .gqp-seg-end{border-radius:2px 6px 6px 2px}
