@@ -37,41 +37,330 @@
         return window;
     }
 
-    // Opens grok.com's own Settings → Usage screen by clicking the page's controls.
+    // Opens grok.com's own Settings → Usage screen.
     // Do not patch globalThis.TURBOPACK or module factories. That aborts the page loader.
     const NATIVE_USAGE_TABS = { usage: 1, 'team-usage': 1, 'team-billing-usage': 1 };
     const SETTINGS_MENU_LABELS = { Settings: 1, '设置': 1, '設定': 1 };
     let nativeUsageBusy = false;
 
     function settingsDialogEl() {
-        return document.querySelector('[data-analytics-name="settings"][role="dialog"]');
+        const marked = document.querySelector('[data-analytics-name="settings"][role="dialog"]')
+            || document.querySelector('[data-analytics-name="settings"]');
+        if (marked) return marked;
+        const tab = document.querySelector('[data-settings-tab]');
+        if (!tab) return null;
+        return tab.closest('[role="dialog"]') || tab.closest('[aria-modal="true"]') || tab;
     }
 
     function usageScreenOpen() {
         if (!officialSettingsOpen()) return false;
+        const selected = document.querySelector('[data-settings-tab="usage"][aria-current="true"], [data-settings-tab="usage"][aria-current="page"], [data-settings-tab="team-usage"][aria-current="true"], [data-settings-tab="team-billing-usage"][aria-current="true"]');
+        if (selected) return true;
         let tab = '';
         try { tab = new URLSearchParams(window.location.search).get('_s') || ''; } catch (err) { tab = ''; }
-        return !!NATIVE_USAGE_TABS[tab];
+        // ?_s=usage alone is not enough — free/guest accounts keep Account selected.
+        return !!(NATIVE_USAGE_TABS[tab] && usageTabEl());
     }
 
     function accountTrigger() {
         return document.querySelector('[data-account-trigger]');
     }
 
+    function controlText(el) {
+        return ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).replace(/\s+/g, ' ').trim();
+    }
+
+    function isSettingsLabel(text) {
+        if (SETTINGS_MENU_LABELS[text]) return true;
+        return text === 'Settings' || text.indexOf('Settings ') === 0 || text.indexOf('设置') === 0 || text.indexOf('設定') === 0;
+    }
+
     function settingsMenuItem() {
         const items = document.querySelectorAll('[role="menuitem"]');
         for (let i = 0; i < items.length; i++) {
-            const text = (items[i].textContent || '').replace(/\s+/g, ' ').trim();
-            if (SETTINGS_MENU_LABELS[text]) return items[i];
+            if (isSettingsLabel(controlText(items[i]))) return items[i];
         }
         return null;
     }
 
     function usageTabEl() {
-        const dlg = settingsDialogEl() || document;
-        return dlg.querySelector('[data-settings-tab="usage"]')
-            || dlg.querySelector('[data-settings-tab="team-billing-usage"]')
-            || dlg.querySelector('[data-settings-tab="team-usage"]');
+        const root = settingsDialogEl() || document;
+        return root.querySelector('[data-settings-tab="usage"]')
+            || root.querySelector('[data-settings-tab="team-billing-usage"]')
+            || root.querySelector('[data-settings-tab="team-usage"]')
+            || document.querySelector('[data-settings-tab="usage"]')
+            || document.querySelector('[data-settings-tab="team-billing-usage"]')
+            || document.querySelector('[data-settings-tab="team-usage"]');
+    }
+
+    const USAGE_TAB_CANDIDATES = ['usage', 'team-billing-usage', 'team-usage'];
+
+    function usageIdFromTabs(tabs) {
+        const ids = [];
+        if (!Array.isArray(tabs)) return '';
+        for (let i = 0; i < tabs.length; i++) {
+            const item = tabs[i];
+            if (!item) continue;
+            if (typeof item.id === 'string') ids.push(item.id);
+            if (item.entry && typeof item.entry.id === 'string') ids.push(item.entry.id);
+        }
+        for (let c = 0; c < USAGE_TAB_CANDIDATES.length; c++) {
+            if (ids.indexOf(USAGE_TAB_CANDIDATES[c]) !== -1) return USAGE_TAB_CANDIDATES[c];
+        }
+        return '';
+    }
+
+    function reactFiber(el) {
+        if (!el) return null;
+        const keys = Object.keys(el);
+        let container = null;
+        for (let i = 0; i < keys.length; i++) {
+            if (keys[i].indexOf('__reactFiber') === 0) return el[keys[i]];
+            if (!container && keys[i].indexOf('__reactContainer') === 0) container = el[keys[i]];
+        }
+        if (container && container.current) return container.current;
+        return null;
+    }
+
+    // Settings → Usage is a zustand store (useSettingsDialogStore), not a DOM
+    // click. The profile menu only calls toggleOpen(), and the store's default
+    // tab "home" renders as Account. openTab("usage") is the path the app uses.
+    let settingsDialogStore = null;
+
+    function isSettingsDialogState(state) {
+        return !!(state
+            && typeof state.open === 'boolean'
+            && typeof state.tab === 'string'
+            && typeof state.openTab === 'function'
+            && typeof state.setTab === 'function'
+            && typeof state.setOpen === 'function'
+            && typeof state.toggleOpen === 'function');
+    }
+
+    function hookZustandStore(hook) {
+        const memo = hook && hook.memoizedState;
+        if (!memo || typeof memo !== 'object' || memo.length !== 2) return null;
+        const deps = memo[1];
+        if (!deps || deps.length !== 2 || typeof deps[1] !== 'function') return null;
+        const store = deps[0];
+        if (!store || typeof store.getState !== 'function' || typeof store.setState !== 'function' || typeof store.subscribe !== 'function') return null;
+        return store;
+    }
+
+    function reactRootFiber() {
+        const starts = [];
+        const trigger = accountTrigger();
+        if (trigger) starts.push(trigger);
+        const named = document.getElementById('root') || document.getElementById('__next');
+        if (named) starts.push(named);
+        starts.push(document.body);
+        starts.push(document.documentElement);
+        for (let i = 0; i < starts.length; i++) {
+            let fiber = reactFiber(starts[i]);
+            if (!fiber) continue;
+            let guard = 0;
+            while (fiber.return && guard < 2000) {
+                fiber = fiber.return;
+                guard++;
+            }
+            return fiber;
+        }
+        return null;
+    }
+
+    function walkFiber(root, visit) {
+        let fiber = root;
+        let guard = 0;
+        while (fiber && guard < 100000) {
+            guard++;
+            visit(fiber);
+            if (fiber.child) {
+                fiber = fiber.child;
+                continue;
+            }
+            if (fiber === root) break;
+            while (fiber && fiber !== root && !fiber.sibling) fiber = fiber.return;
+            if (!fiber || fiber === root) break;
+            fiber = fiber.sibling;
+        }
+    }
+
+    function scanSettingsDialogStore() {
+        const root = reactRootFiber();
+        if (!root) return null;
+        let found = null;
+        walkFiber(root, (fiber) => {
+            if (found) return;
+            let hook = fiber.memoizedState;
+            if (!hook || typeof hook !== 'object' || !('queue' in hook) || !('next' in hook) || !('memoizedState' in hook)) return;
+            let guard = 0;
+            while (hook && guard < 80) {
+                guard++;
+                const store = hookZustandStore(hook);
+                if (store) {
+                    let state = null;
+                    try { state = store.getState(); } catch (err) { state = null; }
+                    if (isSettingsDialogState(state)) {
+                        found = store;
+                        return;
+                    }
+                }
+                hook = hook.next;
+            }
+        });
+        return found;
+    }
+
+    function findSettingsDialogStore() {
+        if (settingsDialogStore) {
+            try {
+                if (isSettingsDialogState(settingsDialogStore.getState())) return settingsDialogStore;
+            } catch (err) { /* store was replaced */ }
+            settingsDialogStore = null;
+        }
+        settingsDialogStore = scanSettingsDialogStore();
+        return settingsDialogStore;
+    }
+
+    function usageTabIdFromNav() {
+        const nodes = document.querySelectorAll('[data-settings-tab]');
+        const ids = {};
+        for (let i = 0; i < nodes.length; i++) {
+            const id = nodes[i].getAttribute('data-settings-tab') || '';
+            if (id) ids[id] = 1;
+        }
+        for (let c = 0; c < USAGE_TAB_CANDIDATES.length; c++) {
+            if (ids[USAGE_TAB_CANDIDATES[c]]) return USAGE_TAB_CANDIDATES[c];
+        }
+        return '';
+    }
+
+    // The nav row has to exist and match the store tab. A paid personal account
+    // uses "usage". A team account uses team-usage / team-billing-usage. A
+    // free account has none of those rows and stays on Account.
+    function usageViewShowing(state) {
+        if (!state || !state.open || !NATIVE_USAGE_TABS[state.tab]) return false;
+        const nodes = document.querySelectorAll('[data-settings-tab]');
+        if (!nodes.length) return true;
+        for (let i = 0; i < nodes.length; i++) {
+            if (nodes[i].getAttribute('data-settings-tab') === state.tab) return true;
+        }
+        return false;
+    }
+
+    async function openSettingsOnUsage(store) {
+        let state = store.getState();
+        if (usageViewShowing(state)) {
+            state.setOpen(false);
+            return;
+        }
+        const already = usageTabIdFromNav();
+        const id = already || 'usage';
+        state.openTab(id);
+        if (already) return;
+        await waitForEl(() => usageTabIdFromNav() || null, 2500);
+        const picked = usageTabIdFromNav();
+        state = store.getState();
+        if (picked && picked !== state.tab) state.setTab(picked);
+    }
+
+    // Plain DOM .click() on settings rows does not switch tabs. The React fiber
+    // onClick / onSelectTab handlers do.
+    function invokeFiberClick(el) {
+        if (!el) return false;
+        const want = el.getAttribute('data-settings-tab') || '';
+        let fiber = reactFiber(el);
+        for (let i = 0; fiber && i < 12; i++, fiber = fiber.return) {
+            const props = fiber.memoizedProps;
+            if (!props || typeof props.onClick !== 'function') continue;
+            if (want && props['data-settings-tab'] && props['data-settings-tab'] !== want) continue;
+            try {
+                props.onClick({
+                    preventDefault() {},
+                    stopPropagation() {},
+                    nativeEvent: {},
+                    isTrusted: true,
+                    target: el,
+                    currentTarget: el,
+                });
+                return true;
+            } catch (err) { /* try a parent fiber */ }
+        }
+        return false;
+    }
+
+    function callOnSelectTab(id) {
+        if (!id) return false;
+        const starts = [];
+        const tabs = document.querySelectorAll('[data-settings-tab]');
+        for (let i = 0; i < tabs.length; i++) starts.push(tabs[i]);
+        const dialog = settingsDialogEl();
+        if (dialog) starts.push(dialog);
+        for (let s = 0; s < starts.length; s++) {
+            let fiber = reactFiber(starts[s]);
+            for (let i = 0; fiber && i < 80; i++, fiber = fiber.return) {
+                const props = fiber.memoizedProps;
+                if (!props || typeof props.onSelectTab !== 'function') continue;
+                try { props.onSelectTab(id); } catch (err) { continue; }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Prefer the Usage row's React onClick, then the nav onSelectTab(id).
+    function selectNativeUsageTab() {
+        if (usageScreenOpen()) return true;
+        const tab = usageTabEl();
+        if (tab && invokeFiberClick(tab)) return true;
+
+        const starts = [];
+        const nodes = document.querySelectorAll('[data-settings-tab]');
+        for (let i = 0; i < nodes.length; i++) starts.push(nodes[i]);
+        const dialog = settingsDialogEl();
+        if (dialog) starts.push(dialog);
+
+        let preferred = '';
+        for (let s = 0; s < starts.length; s++) {
+            let fiber = reactFiber(starts[s]);
+            for (let i = 0; fiber && i < 80; i++, fiber = fiber.return) {
+                const props = fiber.memoizedProps;
+                if (!props || typeof props.onSelectTab !== 'function') continue;
+                const fromTabs = usageIdFromTabs(props.tabs);
+                if (fromTabs) preferred = fromTabs;
+                // Only call with an id this account actually has in the nav.
+                if (!fromTabs) continue;
+                try { props.onSelectTab(fromTabs); } catch (err) { continue; }
+                return true;
+            }
+        }
+        if (preferred) return callOnSelectTab(preferred);
+        // Usage row exists but fiber walk missed onSelectTab — try known ids.
+        if (tab) {
+            for (let c = 0; c < USAGE_TAB_CANDIDATES.length; c++) {
+                if (callOnSelectTab(USAGE_TAB_CANDIDATES[c])) return true;
+            }
+        }
+        return false;
+    }
+
+    // The account menu root is controlled (`open` + `onOpenChange`). Calling
+    // onOpenChange(false) closes it. Clicking the profile trigger toggles, so a
+    // second click opens the profile again.
+    function accountMenuProps() {
+        let fiber = reactFiber(accountTrigger());
+        for (let i = 0; fiber && i < 40; i++, fiber = fiber.return) {
+            const props = fiber.memoizedProps;
+            if (props && props.children != null && typeof props.onOpenChange === 'function' && typeof props.open === 'boolean') return props;
+        }
+        return null;
+    }
+
+    function setAccountMenu(open) {
+        const props = accountMenuProps();
+        if (!props || props.open === open) return !!props;
+        try { props.onOpenChange(open); } catch (err) { return false; }
+        return true;
     }
 
     function waitForEl(pred, ms) {
@@ -87,17 +376,32 @@
         });
     }
 
-    function dismissAccountMenu(trigger) {
-        if (trigger && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+    function accountMenuOpen(trigger) {
+        const t = trigger || accountTrigger();
+        if (!t) return false;
+        if (t.getAttribute('aria-expanded') === 'true') return true;
+        if (t.hasAttribute('data-popup-open')) return true;
+        if (t.getAttribute('data-state') === 'open') return true;
+        return false;
+    }
+
+    function closeAccountMenu() {
+        if (setAccountMenu(false)) return;
+        if (!accountMenuOpen()) return;
+        const menu = document.querySelector('[role="menu"]');
+        if (!menu) return;
+        menu.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true,
+        }));
     }
 
     async function clickSettingsMenu() {
         const trigger = accountTrigger();
         if (!trigger) return false;
-        if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+        if (!setAccountMenu(true)) trigger.click();
         const item = await waitForEl(settingsMenuItem, 1200);
         if (!item) {
-            dismissAccountMenu(trigger);
+            closeAccountMenu();
             return false;
         }
         item.click();
@@ -105,30 +409,53 @@
     }
 
     async function openNativeUsageAsync() {
+        // The profile menu opens Settings on Account. The dialog store opens Usage.
+        let store = findSettingsDialogStore();
+        if (store) {
+            await openSettingsOnUsage(store);
+            return;
+        }
+
+        // Second click while Usage is open closes Settings (same path as opening).
         if (usageScreenOpen()) {
-            const trigger = accountTrigger();
-            if (!trigger) return;
-            if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
-            await waitForEl(() => !officialSettingsOpen() || settingsMenuItem(), 400);
-            if (!officialSettingsOpen()) {
-                dismissAccountMenu(trigger);
-                return;
-            }
-            const item = settingsMenuItem();
-            if (item) item.click();
-            else dismissAccountMenu(trigger);
+            await clickSettingsMenu();
             return;
         }
 
         if (!officialSettingsOpen()) {
             const opened = await clickSettingsMenu();
             if (!opened) return;
-            const dlg = await waitForEl(() => officialSettingsOpen() ? settingsDialogEl() : null, 2000);
-            if (!dlg) return;
+            const ready = await waitForEl(() => officialSettingsOpen() ? true : null, 2500);
+            if (!ready) return;
         }
 
-        const tab = await waitForEl(usageTabEl, 2000);
-        if (tab) tab.click();
+        store = findSettingsDialogStore();
+        if (store) {
+            await openSettingsOnUsage(store);
+            return;
+        }
+
+        // Settings opens on Account. Wait for the Usage nav row (paid plans), then
+        // switch with React handlers — plain DOM .click() stays on Account.
+        await waitForEl(() => usageTabEl() || usageScreenOpen() ? true : null, 2500);
+        await waitForEl(() => {
+            if (usageScreenOpen()) return true;
+            if (!usageTabEl()) return null;
+            selectNativeUsageTab();
+            return usageScreenOpen() ? true : null;
+        }, 3500);
+
+        if (!usageScreenOpen() && usageTabEl()) {
+            // Last resort: same ?_s= pattern as grok.com/?_s=billing.
+            try {
+                const u = new URL(window.location.href);
+                u.searchParams.set('_s', 'usage');
+                window.history.pushState(window.history.state, '', u);
+                window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+            } catch (err) { /* leave the page alone */ }
+            selectNativeUsageTab();
+            await waitForEl(() => usageScreenOpen() ? true : null, 1500);
+        }
     }
 
     function quietAccountMenu(on) {
@@ -136,7 +463,7 @@
         if (on && !document.getElementById(id)) {
             const style = document.createElement('style');
             style.id = id;
-            style.textContent = 'html.gqp-nav-quiet [role="menu"]{visibility:hidden!important}';
+            style.textContent = 'html.gqp-nav-quiet [role="menu"],html.gqp-nav-quiet [data-menu-panel]{visibility:hidden!important}';
             (document.head || document.documentElement).appendChild(style);
         }
         document.documentElement.classList.toggle('gqp-nav-quiet', !!on);
@@ -147,12 +474,9 @@
         nativeUsageBusy = true;
         quietAccountMenu(true);
         openNativeUsageAsync().catch(() => { /* leave the page alone */ }).finally(() => {
-            const trigger = accountTrigger();
-            if (trigger && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
-            waitForEl(() => {
-                const t = accountTrigger();
-                return !t || t.getAttribute('aria-expanded') !== 'true';
-            }, 400).finally(() => {
+            closeAccountMenu();
+            waitForEl(() => !accountMenuOpen(), 700).finally(() => {
+                closeAccountMenu();
                 quietAccountMenu(false);
                 nativeUsageBusy = false;
             });
@@ -1839,8 +2163,17 @@
     }
 
     function officialSettingsOpen() {
-        const dlg = document.querySelector('[data-analytics-name="settings"][role="dialog"]');
-        return !!(dlg && dlg.getAttribute('data-state') === 'open');
+        const dlg = settingsDialogEl();
+        if (!dlg) return false;
+        if (dlg.getAttribute('data-state') === 'closed') return false;
+        if (dlg.hasAttribute('data-settings-tab') || dlg.querySelector('[data-settings-tab]')) {
+            const box = dlg.getBoundingClientRect();
+            if (box.width > 8 && box.height > 8) return true;
+        }
+        const state = dlg.getAttribute('data-state');
+        if (state) return state === 'open';
+        const box = dlg.getBoundingClientRect();
+        return box.width > 40 && box.height > 40;
     }
 
     function shouldShowSettingsFallback() {
@@ -1866,6 +2199,43 @@
         for (const type of ['mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'dblclick', 'contextmenu']) {
             host.addEventListener(type, (e) => { e.stopPropagation(); }, false);
         }
+    }
+
+    function pointInUsageHost(e) {
+        const host = getHost();
+        if (!host || host.dataset.gqpDock !== '1') return false;
+        if (typeof e.composedPath === 'function' && e.composedPath().indexOf(host) !== -1) return true;
+        const r = host.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8) return false;
+        const x = e.clientX;
+        const y = e.clientY;
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+        const trigger = accountTrigger();
+        if (!trigger || (e.target !== trigger && !trigger.contains(e.target))) return false;
+        return x >= r.left && x <= r.right && y > r.bottom && y <= r.bottom + 24;
+    }
+
+    // The account button's hit area overlaps the Usage tile. Capture the click
+    // before that button sees it, then open Settings → Usage ourselves.
+    function installUsageClickGuard() {
+        if (window.__gqpUsageClickGuard) return;
+        window.__gqpUsageClickGuard = true;
+        const swallow = (e) => {
+            if (!e.isTrusted || !pointInUsageHost(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        };
+        for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
+            window.addEventListener(type, swallow, true);
+        }
+        window.addEventListener('click', (e) => {
+            if (!e.isTrusted || !pointInUsageHost(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            openNativeUsage();
+        }, true);
     }
 
     function clampHostPos(left, top, w, h) {
@@ -1982,7 +2352,7 @@
         host.dataset.gqpDock = '1';
         host.style.display = 'block';
         host.style.position = 'relative';
-        host.style.zIndex = '2';
+        host.style.zIndex = '20';
         host.style.left = 'auto';
         host.style.top = 'auto';
         host.style.right = 'auto';
@@ -1990,17 +2360,37 @@
         host.style.width = '100%';
         host.style.maxWidth = '100%';
         host.style.minWidth = '0';
+        host.style.height = 'auto';
         host.style.marginTop = 'auto';
         host.style.flex = '0 0 auto';
         host.style.boxSizing = 'border-box';
-        host.style.padding = '4px 8px 6px';
-        host.style.pointerEvents = 'none';
+        host.style.padding = '0';
+        host.style.pointerEvents = 'auto';
+        separateHostFromAccount(host, tile);
         if (panel) {
             panel.classList.add('docked');
             const header = panel.querySelector('.pheader');
             if (header) header.style.cursor = 'default';
         }
+        host.style.borderRadius = '8px';
+        host.style.cursor = 'pointer';
         return true;
+    }
+
+    // The account row sits under this tile. If their boxes overlap, the profile
+    // receives the hover because it is the later sibling. Push the tile up by
+    // exactly the overlap so Usage keeps its own hit area.
+    function separateHostFromAccount(host, tile) {
+        const trigger = tile.querySelector('[data-account-trigger]') || tile;
+        const hr = host.getBoundingClientRect();
+        const tr = trigger.getBoundingClientRect();
+        if (hr.height < 8 || tr.height < 8) return;
+        const intrusion = hr.bottom - tr.top;
+        if (intrusion <= 0.5) return;
+        const need = Math.min(Math.ceil(intrusion), Math.ceil(hr.height));
+        const current = parseFloat(host.style.marginBottom) || 0;
+        if (Math.abs(current - need) < 0.5) return;
+        host.style.marginBottom = need + 'px';
     }
 
     function applyHostPosition(host) {
@@ -2018,7 +2408,7 @@
             host = document.createElement('div');
             host.id = HOST_ID;
             host.setAttribute('data-grok-quota-sticky', '1');
-            host.style.pointerEvents = 'none';
+            host.style.pointerEvents = 'auto';
             host.style.display = 'none';
             document.documentElement.appendChild(host);
         }
@@ -2028,12 +2418,13 @@
         } else {
             shadowRootRef = host.shadowRoot;
         }
-        if (!shadowRootRef.getElementById('gqp-style')) {
-            const style = document.createElement('style');
+        let style = shadowRootRef.getElementById('gqp-style');
+        if (!style) {
+            style = document.createElement('style');
             style.id = 'gqp-style';
-            style.textContent = PANEL_CSS;
             shadowRootRef.prepend(style);
         }
+        style.textContent = PANEL_CSS;
         placeHost(host);
         return host;
     }
@@ -2567,6 +2958,7 @@
 
     // ─── Init ───
     function init() {
+        installUsageClickGuard();
         createPanel();
         if (!getPanel()) {
             setTimeout(init, 400);
@@ -2626,7 +3018,7 @@
         #${PANEL_ID}.docked .pheader{cursor:default;gap:4px;padding:8px 2px 4px;background:transparent;border-bottom:none}
         #${PANEL_ID}.docked .badge{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;font-size:10.5px}
         #${PANEL_ID}.docked .hbtns button{padding:2px 4px}
-        #${PANEL_ID}.docked .pbody{padding:2px 0 6px}
+        #${PANEL_ID}.docked .pbody{padding:0}
         #${PANEL_ID}.docked .pfooter{padding:2px 2px 4px;background:transparent;border-top:none}
         #${PANEL_ID}.docked .gqp-usage-big{font-size:44px}
         #${PANEL_ID}.docked .gqp-usage-unit{font-size:20px}
@@ -2669,6 +3061,15 @@
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
+        #${PANEL_ID}.docked .gqp-usage-sec{margin:0;padding:6px 8px;border-radius:8px;cursor:pointer;background-color:transparent;position:relative}
+        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:4px}
+        :host([data-gqp-dock="1"]:hover) #${PANEL_ID} .gqp-usage-sec{
+            background-color:var(--grok-bg-hover)
+        }
+        :host([data-gqp-dock="1"]:active) #${PANEL_ID} .gqp-usage-sec{
+            background-color:var(--grok-bg-active)
+        }
+        :host([data-gqp-dock="1"]:hover) #${PANEL_ID} .gqp-sec-title{color:var(--text)}
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
@@ -2684,6 +3085,7 @@
 
         /* Weekly usage card — theme-aware surface */
         #${PANEL_ID} .gqp-usage-card{background:var(--card-bg);border-radius:12px;padding:12px 14px;border:1px solid var(--card-line);color:var(--card-text)}
+        #${PANEL_ID}.docked .gqp-usage-sec .gqp-usage-card{background:transparent!important;border-color:transparent!important;box-shadow:none}
         #${PANEL_ID} .gqp-usage-hero{display:flex;align-items:center;gap:12px;margin-bottom:10px}
         #${PANEL_ID} .gqp-usage-big{font-family:ui-monospace,SF Mono,Menlo,Consolas,monospace;font-size:48px;font-weight:700;line-height:1;letter-spacing:-0.03em;color:var(--card-pct)}
         #${PANEL_ID} .gqp-usage-unit{font-size:22px;font-weight:600;margin-left:1px;opacity:.8}
