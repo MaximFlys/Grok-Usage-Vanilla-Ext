@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Grok Quota Display Pro",
+  "version": "3.2.4",
+  "description": "Greasy Fork 578827. Weekly Grok usage, Grok Bot limit, and model chips on grok.com.",
+  "content_scripts": [
+    {
+      "matches": ["https://grok.com/*"],
+      "js": ["userscript.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}
