@@ -2384,143 +2384,231 @@
         return true;
     }
 
-    function frameDiagnostic() {
-        const sidebar = findSidebar();
-        const root = sidebar || document;
-        const c1 = document.querySelectorAll('a[href^="/c/"]').length;
-        const c2 = document.querySelectorAll('a[href*="/c/"]').length;
-        const inRoot = root.querySelectorAll('a[href*="/c/"]').length;
-        const bits = ['c1=' + c1, 'c2=' + c2, 'in=' + inRoot, 'side=' + (sidebar ? (sidebar.id || sidebar.tagName) : 'none')];
-        const anchors = root.querySelectorAll('a');
-        const hrefs = [];
-        for (let i = 0; i < anchors.length && hrefs.length < 5; i++) {
-            const h = anchors[i].getAttribute('href') || '';
-            if (!h || h.charAt(0) === '#') continue;
-            hrefs.push(h.slice(0, 48));
-        }
-        bits.push('hrefs=' + hrefs.join(','));
-        const titled = root.querySelectorAll('a, button, [role="link"]');
-        for (let i = 0; i < titled.length; i++) {
-            const el = titled[i];
-            const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
-            if (label.indexOf('Grok TOS') === -1 && label.indexOf('Solving Triangle') === -1) continue;
-            const r = el.getBoundingClientRect();
-            bits.push('hit=' + el.tagName + ' h=' + Math.round(r.height) + ' w=' + Math.round(r.width) + ' role=' + (el.getAttribute('role') || ''));
-            const kids = el.querySelectorAll('span, div, p');
-            bits.push('kids=' + kids.length);
-            if (kids.length) {
-                const s = getComputedStyle(kids[0]);
-                bits.push('k0=' + s.textOverflow + '/' + s.overflowX + '/' + s.paddingLeft + '/' + s.paddingRight);
-            }
-            const rs = getComputedStyle(el);
-            bits.push('rowpad=' + rs.paddingLeft + '/' + rs.paddingRight + ' rad=' + rs.borderTopLeftRadius + ' ov=' + rs.overflowX);
-            break;
-        }
-        return bits.join(' ').slice(0, 420);
+    // Native sidebar Item tokens (grok.com :root). Height is always the Item
+    // token (40px) — never copy 52px two-line bot rows. Prefer a live sibling
+    // nav row for horizontal inset / radius; otherwise inset from the column.
+    function cssVarPx(name, fallback) {
+        const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const n = parseFloat(raw);
+        return Number.isFinite(n) ? n : fallback;
     }
 
-    // The chat row is the rounded highlight. The title inside it is shorter,
-    // leaving a gap on each side. The usage highlight uses the row. The label,
-    // the percent, and the bar use the title's gaps, so a vertical line from
-    // either end of a chat preview meets them.
-    function chatPreviewFrame(column) {
-        const root = column || findSidebar() || document;
-        const links = root.querySelectorAll('a[href^="/c/"]');
+    function nativeRowTokens() {
+        // Read from :root only. A local --grok-row-height:52px on bot rows must
+        // not leak into the Usage pill.
+        return {
+            height: cssVarPx('--grok-row-height', 40),
+            padInline: cssVarPx('--grok-space-3', 12),
+            radius: cssVarPx('--grok-radius-lg', 12),
+            inset: cssVarPx('--grok-space-2', 8),
+        };
+    }
+
+    function pillPainter(el) {
+        let node = el;
+        let depth = 0;
         let best = null;
-        const limit = Math.min(links.length, 16);
-        for (let i = 0; i < limit; i++) {
-            let node = links[i];
-            let row = null;
-            let box = null;
-            while (node && node !== root && node !== document.body) {
-                const next = node.getBoundingClientRect();
-                if (next.height >= 32 && next.height <= 56 && next.width >= 120) {
-                    row = node;
-                    box = next;
-                }
-                node = node.parentElement;
+        while (node && depth < 5) {
+            const s = getComputedStyle(node);
+            const rad = parseFloat(s.borderTopLeftRadius) || 0;
+            const box = node.getBoundingClientRect();
+            // Prefer the element that paints the rounded hover fill.
+            if (rad >= 8 && box.height >= 32 && box.height <= 44 && box.width >= 120) {
+                best = node;
+                break;
             }
-            if (!row) continue;
-            // Glyphs, then cut at the tightest overflow box (the ellipsis), so a
-            // wider row wrapper does not pull the bar past the chat title.
-            let textBox = null;
-            const range = document.createRange();
-            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null);
-            let textNode = walker.nextNode();
-            while (textNode) {
-                const parent = textNode.parentElement;
-                const raw = textNode.nodeValue || '';
-                const nestedButton = parent && parent.closest('button');
-                if (!parent || raw.trim().length < 2 || parent.closest('svg')
-                    || (nestedButton && nestedButton !== row && row.contains(nestedButton))) {
-                    textNode = walker.nextNode();
-                    continue;
-                }
-                range.selectNodeContents(textNode);
-                const rects = range.getClientRects();
-                for (let n = 0; n < rects.length; n++) {
-                    const rect = rects[n];
-                    if (rect.height < 8 || rect.height > 32) continue;
-                    let left = rect.left;
-                    let right = rect.right;
-                    let clip = parent;
-                    while (clip && clip !== row.parentElement) {
-                        const style = getComputedStyle(clip);
-                        const clips = style.textOverflow === 'ellipsis'
-                            || style.overflowX === 'hidden'
-                            || style.overflowX === 'clip';
-                        if (clips) {
-                            const cr = clip.getBoundingClientRect();
-                            const padL = parseFloat(style.paddingLeft) || 0;
-                            const padR = parseFloat(style.paddingRight) || 0;
-                            if (cr.left + padL > left) left = cr.left + padL;
-                            if (cr.right - padR < right) right = cr.right - padR;
-                        }
-                        clip = clip.parentElement;
-                    }
-                    if (left < box.left) left = box.left;
-                    if (right > box.right) right = box.right;
-                    const width = right - left;
-                    if (width < 48) continue;
-                    const leftGap = left - box.left;
-                    const rightGap = box.right - right;
-                    if (leftGap < 2 || leftGap > 48 || rightGap < 2 || rightGap > 96) continue;
-                    if (!textBox || width > textBox.width) textBox = { left, right, width };
-                }
-                textNode = walker.nextNode();
+            node = node.parentElement;
+            depth += 1;
+        }
+        return best || el;
+    }
+
+    function isStandardItemRow(el, tokens, columnBox) {
+        if (!el) return false;
+        const box = el.getBoundingClientRect();
+        if (box.width < 120) return false;
+        // Reject 52px bot/agent rows and anything outside Item height.
+        if (Math.abs(box.height - tokens.height) > 1.5) return false;
+        if (columnBox && columnBox.width > 0) {
+            const insetL = box.left - columnBox.left;
+            const insetR = columnBox.right - box.right;
+            // Native section inset is ~8px. Full-bleed rows are too wide.
+            if (insetL < 4 || insetR < 4 || insetL > 20 || insetR > 20) return false;
+        }
+        return true;
+    }
+
+    // Prefer a real sidebar nav row (selected Item, /c/ chat, labelled control)
+    // so inset / radius match what grok.com paints. Height stays on the token.
+    function findNativeNavRow(column) {
+        const root = column || findSidebar();
+        if (!root) return null;
+        const tokens = nativeRowTokens();
+        const columnBox = root.getBoundingClientRect();
+        const picks = [];
+
+        const selected = root.querySelectorAll('[data-selected="true"]');
+        for (let i = 0; i < selected.length && i < 8; i++) picks.push(selected[i]);
+
+        const chats = root.querySelectorAll('a[href^="/c/"], a[href*="/c/"]');
+        for (let i = 0; i < chats.length && i < 12; i++) picks.push(chats[i]);
+
+        const labelled = root.querySelectorAll('button, a, [role="link"], [role="menuitem"], [data-sidebar-item]');
+        for (let i = 0; i < labelled.length && picks.length < 32; i++) {
+            const el = labelled[i];
+            const t = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).toLowerCase();
+            if (/new chat|search|projects|spaces|library|history|archived|imagine|新对话|搜索|项目/.test(t)) {
+                picks.push(el);
             }
-            if (!textBox) {
-                const style = getComputedStyle(row);
-                const padL = parseFloat(style.paddingLeft) || 0;
-                const padR = parseFloat(style.paddingRight) || 0;
-                if (padL < 2 && padR < 2) continue;
-                textBox = {
-                    left: box.left + padL,
-                    right: box.right - padR,
-                    width: Math.max(0, box.width - padL - padR),
-                };
+        }
+
+        let best = null;
+        let bestScore = -1;
+        const seen = new Set();
+        const host = getHost();
+        for (let i = 0; i < picks.length; i++) {
+            const painter = pillPainter(picks[i]);
+            if (!painter || seen.has(painter) || painter.id === HOST_ID) continue;
+            if (host && (painter === host || painter.contains(host) || host.contains(painter))) continue;
+            seen.add(painter);
+            if (!isStandardItemRow(painter, tokens, columnBox)) continue;
+            const style = getComputedStyle(painter);
+            const rad = parseFloat(style.borderTopLeftRadius) || 0;
+            const box = painter.getBoundingClientRect();
+            const insetL = box.left - columnBox.left;
+            let score = 100 - Math.abs(insetL - tokens.inset);
+            if (painter.getAttribute('data-selected') === 'true') score += 30;
+            if (rad >= 8) score += 20;
+            if (score > bestScore) {
+                best = painter;
+                bestScore = score;
             }
-            const fill = textBox.width;
-            if (best && fill <= best.fill) continue;
-            let radius = '';
-            let radiusNode = links[i];
-            while (radiusNode && radiusNode !== row.parentElement) {
-                const value = getComputedStyle(radiusNode).borderTopLeftRadius;
-                if (value && value !== '0px') { radius = value; break; }
-                radiusNode = radiusNode.parentElement;
-            }
-            best = {
-                fill,
-                box,
-                leftGap: textBox.left - box.left,
-                rightGap: box.right - textBox.right,
-                radius: radius || '10px',
-            };
         }
         return best;
     }
 
+    function nativeNavFrame(column, host) {
+        const tokens = nativeRowTokens();
+        // Pin to standard Item height (40). Never copy 52px bot/agent rows.
+        const height = Math.min(40, Math.max(36, tokens.height || 40));
+        const hostBox = host.getBoundingClientRect();
+        const colEl = column || host.parentElement;
+        const colBox = colEl ? colEl.getBoundingClientRect() : hostBox;
+        const row = findNativeNavRow(column);
+
+        let left = colBox.left + tokens.inset;
+        let right = colBox.right - tokens.inset;
+        let radius = tokens.radius + 'px';
+        let source = 'token';
+
+        if (row) {
+            const box = row.getBoundingClientRect();
+            const style = getComputedStyle(row);
+            left = box.left;
+            right = box.right;
+            if (style.borderTopLeftRadius && style.borderTopLeftRadius !== '0px') {
+                radius = style.borderTopLeftRadius;
+            }
+            source = 'row';
+        }
+
+        return {
+            height,
+            padL: tokens.padInline,
+            padR: tokens.padInline,
+            padT: 0,
+            padB: 0,
+            radius,
+            marginL: Math.max(0, Math.round(left - hostBox.left)),
+            marginR: Math.max(0, Math.round(hostBox.right - right)),
+            source,
+        };
+    }
+
     let sidebarFrameObserver = null;
+
+    // Profile avatar circle in the account row (usually 28px md). Prefer the
+    // painted circular root over the inner <img>.
+    function findProfileAvatar(column) {
+        const trigger = accountTrigger();
+        const tile = trigger || (column ? findAccountTile(column) : null);
+        if (!tile) return null;
+        const scope = trigger || tile;
+        const nodes = scope.querySelectorAll('img, span, div');
+        let best = null;
+        let bestScore = -1;
+        const scopeBox = scope.getBoundingClientRect();
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            const r = el.getBoundingClientRect();
+            if (r.width < 16 || r.width > 40 || r.height < 16 || r.height > 40) continue;
+            if (Math.abs(r.width - r.height) > 3) continue;
+            if (r.left < scopeBox.left - 2 || r.left > scopeBox.left + 48) continue;
+            const style = getComputedStyle(el);
+            const rad = style.borderTopLeftRadius || '';
+            const circle = rad === '999px' || rad === '50%'
+                || ((parseFloat(rad) || 0) >= r.width / 2 - 1);
+            let score = 0;
+            if (el.tagName === 'IMG') score += 40;
+            if (circle) score += 35;
+            if (r.width >= 24 && r.width <= 32) score += 20;
+            score += Math.max(0, 50 - (r.left - scopeBox.left));
+            if (score > bestScore) {
+                best = el;
+                bestScore = score;
+            }
+        }
+        if (!best) return null;
+        if (best.tagName === 'IMG') {
+            let parent = best.parentElement;
+            for (let d = 0; parent && d < 3; d++) {
+                const r = parent.getBoundingClientRect();
+                const style = getComputedStyle(parent);
+                const rad = style.borderTopLeftRadius || '';
+                const circle = rad === '999px' || rad === '50%'
+                    || ((parseFloat(rad) || 0) >= r.width / 2 - 1);
+                if (circle && Math.abs(r.width - r.height) <= 3 && r.width >= 16 && r.width <= 40) {
+                    return parent;
+                }
+                parent = parent.parentElement;
+            }
+        }
+        return best;
+    }
+
+    // Expand the stacked 6px bar so its left edge meets the avatar's outer
+    // edge, with the same inset mirrored on the right (centered in the pill).
+    function syncProgressBarToAvatar(sec, column) {
+        const card = sec.querySelector('.gqp-usage-card');
+        if (!card) return '0';
+        const secBox = sec.getBoundingClientRect();
+        if (secBox.width < 40) return '0';
+
+        const padL = parseFloat(getComputedStyle(sec).paddingLeft) || 0;
+        const padR = parseFloat(getComputedStyle(sec).paddingRight) || 0;
+        const avatar = findProfileAvatar(column);
+        let insetFromPill;
+        if (avatar) {
+            insetFromPill = avatar.getBoundingClientRect().left - secBox.left;
+        } else {
+            // Footer 8px + trigger pad-inline-start 8px → avatar at column+16.
+            const col = column || findSidebar();
+            const colBox = col ? col.getBoundingClientRect() : secBox;
+            const avatarLeft = colBox.left + cssVarPx('--grok-space-2', 8) * 2;
+            insetFromPill = avatarLeft - secBox.left;
+        }
+
+        const minBar = 48;
+        const maxInset = Math.max(0, (secBox.width - minBar) / 2);
+        insetFromPill = Math.max(0, Math.min(insetFromPill, maxInset));
+        // Equal L/R from the pill edges: pull the card out of the label padding.
+        const margin = Math.round(insetFromPill - (padL + padR) / 2);
+        card.style.marginLeft = margin + 'px';
+        card.style.marginRight = margin + 'px';
+        card.style.width = 'auto';
+        card.style.alignSelf = 'stretch';
+        return String(margin);
+    }
 
     function syncUsageFrame(host) {
         host = host || getHost();
@@ -2528,25 +2616,27 @@
         const sec = usageSection();
         if (!sec) return;
         const column = findSidebar();
-        const frame = chatPreviewFrame(column);
-        if (!frame) {
-            sec.setAttribute('aria-label', frameDiagnostic());
-            return;
+        const frame = nativeNavFrame(column, host);
+        const pillKey = [
+            frame.marginL, frame.marginR, frame.padT, frame.padR, frame.padB, frame.padL,
+            frame.height, frame.radius, frame.source,
+        ].join(',');
+        // Apply pill geometry first so avatar math uses the final box.
+        if (sec.dataset.gqpFrame !== pillKey) {
+            sec.dataset.gqpFrame = pillKey;
+            sec.style.marginLeft = frame.marginL + 'px';
+            sec.style.marginRight = frame.marginR + 'px';
+            sec.style.marginTop = '0';
+            sec.style.marginBottom = '0';
+            sec.style.padding = frame.padT + 'px ' + frame.padR + 'px ' + frame.padB + 'px ' + frame.padL + 'px';
+            sec.style.height = frame.height + 'px';
+            sec.style.maxHeight = frame.height + 'px';
+            sec.style.minHeight = '0';
+            sec.style.borderRadius = frame.radius;
+            sec.style.boxSizing = 'border-box';
         }
-        const hostBox = host.getBoundingClientRect();
-        const left = Math.max(0, Math.round(frame.box.left - hostBox.left));
-        const right = Math.max(0, Math.round(hostBox.right - frame.box.right));
-        const padL = Math.max(0, Math.round(frame.leftGap));
-        const padR = Math.max(0, Math.round(frame.rightGap));
-        const key = left + ',' + right + ',' + padL + ',' + padR + ',' + frame.radius;
-        sec.setAttribute('aria-label', 'aligned ' + key);
-        if (sec.dataset.gqpFrame === key) return;
-        sec.dataset.gqpFrame = key;
-        sec.style.marginLeft = left + 'px';
-        sec.style.marginRight = right + 'px';
-        sec.style.padding = '6px ' + padR + 'px 6px ' + padL + 'px';
-        sec.style.borderRadius = frame.radius;
-        sec.style.boxSizing = 'border-box';
+        const barKey = syncProgressBarToAvatar(sec, column);
+        if (sec.dataset.gqpBar !== barKey) sec.dataset.gqpBar = barKey;
         if (column && !sidebarFrameObserver && typeof ResizeObserver === 'function') {
             sidebarFrameObserver = new ResizeObserver(() => syncUsageFrame());
             sidebarFrameObserver.observe(column);
@@ -3201,8 +3291,8 @@
             width:100%;min-width:0;max-width:none;
             background:transparent;border:none;border-radius:0;box-shadow:none
         }
-        #${PANEL_ID} .pheader{display:none}
-        #${PANEL_ID}.docked .pheader{cursor:default;gap:4px;padding:8px 2px 4px;background:transparent;border-bottom:none}
+        #${PANEL_ID} .pheader{display:none!important}
+        #${PANEL_ID}.docked .pheader{display:none!important;cursor:default;gap:4px;padding:0;background:transparent;border-bottom:none}
         #${PANEL_ID}.docked .badge{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;font-size:10.5px}
         #${PANEL_ID}.docked .hbtns button{padding:2px 4px}
         #${PANEL_ID}.docked .pbody{padding:0}
@@ -3248,19 +3338,28 @@
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
-        /* Margins and padding are set from a chat row in syncUsageFrame.
-           The highlight is the row. Usage, the percent, and the bar share the title. */
-        #${PANEL_ID}.docked .gqp-usage-sec{margin:0;padding:6px 12px;border-radius:10px;cursor:pointer;background-color:transparent;position:relative;transition:background-color .15s ease,color .15s ease}
-        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0}
-        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:4px}
+        /* Docked Usage pill = grok.com sidebar Item (40×12 radius, 12px pad, ~8px inset).
+           Height is locked; syncUsageFrame aligns inset to a live row.
+           Blue bar stays stacked 6px; syncProgressBarToAvatar sets equal L/R margins
+           so the bar ends meet the profile avatar's outer edge. */
+        #${PANEL_ID}.docked .gqp-usage-sec{
+            margin:0 var(--grok-space-2, 8px);padding:0 var(--grok-space-3, 12px);
+            height:40px;max-height:40px;min-height:0;border-radius:var(--grok-radius-lg, 12px);
+            box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:2px;
+            overflow:hidden;cursor:pointer;background-color:transparent;position:relative;
+            transition:background-color .15s ease,color .15s ease
+        }
+        #${PANEL_ID}.docked .gqp-section.gqp-usage-sec{margin-bottom:0}
+        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0;margin-bottom:0;line-height:20px}
+        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:0;gap:8px;min-height:0}
         #${PANEL_ID}.docked .gqp-usage-sec:hover{
-            background-color:var(--grok-bg-hover, color-mix(in srgb, #fff 6%, transparent))
+            background-color:var(--grok-bg-hover, color-mix(in srgb, var(--grok-base-wash, #fff) 5%, transparent))
         }
         #${PANEL_ID}.docked .gqp-usage-sec:active{
-            background-color:var(--grok-bg-active, color-mix(in srgb, #fff 10%, transparent))
+            background-color:var(--grok-sidebar-selected-fill, var(--grok-bg-active, color-mix(in srgb, var(--grok-base-wash, #fff) 7%, transparent)))
         }
         #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-title,
-        #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-brief{color:var(--text)}
+        #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-brief{color:var(--grok-text-primary, var(--text))}
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
@@ -3269,7 +3368,11 @@
         #${PANEL_ID} .gqp-reset-line,
         #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
+        #${PANEL_ID}.docked .is-compact .gqp-progress{height:6px;flex-shrink:0;width:100%}
         #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 0 2px;background:transparent;border-color:transparent}
+        #${PANEL_ID}.docked .is-compact .gqp-usage-card{
+            padding:0;margin:0;min-height:0;align-self:stretch;box-sizing:border-box
+        }
         #${PANEL_ID} [data-card]{cursor:pointer}
         #${PANEL_ID} .gqp-hint{font-size:10.5px;color:var(--hint);font-style:italic}
         #${PANEL_ID} .c-ok{color:var(--ok)} #${PANEL_ID} .c-warn{color:var(--warn)} #${PANEL_ID} .c-danger{color:var(--danger)}
