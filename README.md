@@ -4,21 +4,44 @@ Unpacked Chrome/Brave extension that shows weekly grok.com usage in the left sid
 
 This is an open-source edit of [BExhei’s Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) (Greasy Fork 578827, v3.2.4). The original and these changes are GPL-3.0. See `LICENSE`.
 
-## Mac setup for Grok Build
+## Reinstall the latest version
 
-Clone this repo and launch the browser with it. Do that yourself. The folder must stay where it is cloned, because the browser loads the extension from that path.
+Do this when asked to install or update the extension on this Mac. The browser loads the files from the checkout path stored in its profile. That path is `$HOME/GrokQuotaDisplayPro`. Do not clone a second copy, and do not move the folder.
+
+If the folder is missing:
 
 ```sh
 git clone https://github.com/MaximFlys/grok-quota-display-pro.git "$HOME/GrokQuotaDisplayPro"
 chmod +x "$HOME/GrokQuotaDisplayPro/launch-mac.command"
+```
+
+Then run:
+
+```sh
 "$HOME/GrokQuotaDisplayPro/launch-mac.command"
 ```
 
-If `$HOME/GrokQuotaDisplayPro` already exists, run `git pull` inside it instead of cloning again, then run `launch-mac.command`.
+The script fast-forwards this checkout (`git pull --ff-only`) and, when the folder is already an enabled unpacked extension, quits that browser and opens it again with the last session. A normal start reads `manifest.json` and `userscript.js` from disk, so the restart is the reload. Opening Chrome from the Dock after that keeps the extension. Refresh https://grok.com. The Usage row is at the bottom of the left sidebar, just above the account name.
 
-The script quits Brave if it is installed, otherwise Google Chrome, and reopens it with this folder loaded. Then refresh https://grok.com. The usage card sits at the bottom of the left sidebar, just above the account name.
+The script exits 2 when this path is not installed yet. The first install cannot be done from the command line on current Chrome. Do these steps once, then run the script again:
 
-Opening Brave or Chrome later from the Dock does not include the extension. Run `launch-mac.command` again when the card is missing.
+1. Open `chrome://extensions`.
+2. Turn **Developer mode** on and leave it on. Chrome 134 and later disables unpacked extensions when Developer mode is off.
+3. Click **Load unpacked** and choose `$HOME/GrokQuotaDisplayPro`.
+
+After that one visit, later requests are only the script. Do not ask for Load unpacked again when the script prints `Restarted`.
+
+### What not to do
+
+Chrome 159 on this Mac rejects the old install tricks. Do not use them.
+
+- Do not pass `--load-extension`. Chrome 137 and later ignores it on branded Chrome, including with `--disable-features=DisableLoadExtensionCommandLineSwitch`. That feature flag is gone.
+- Do not start the default profile with `--remote-debugging-port`. Chrome 136 and later refuses it and prints `DevTools remote debugging requires a non-default data directory`. `--disable-features=DevToolsDebuggingRestrictions` is not in Chrome 159, so it does not lift that block.
+- Do not copy `~/Library/Application Support/Google/Chrome` to another `--user-data-dir` to get a debug port. Chrome treats the copy as a stolen profile and signs the user out of Google.
+- Do not edit `Secure Preferences` or `Preferences` to insert the extension. Chrome checks those files and drops the edit.
+- Do not turn Developer mode off.
+
+`launch-mac.command` checks `Default/Secure Preferences` for this folder with an empty `disable_reasons` and Developer mode on. It restarts Google Chrome when that record is there, otherwise Brave. It does not restart a browser that does not have the record.
 
 ## What the panel shows
 
@@ -43,9 +66,5 @@ Usage numbers come from grok.com’s own weekly credits response and refresh in 
 
 - `manifest.json` — Chrome extension manifest
 - `userscript.js` — the panel
-- `launch-mac.command` — quit and relaunch Brave or Chrome with this folder loaded
+- `launch-mac.command` — pull this checkout and restart the browser that already loads it
 - `LICENSE` — GPL-3.0
-
-## Update an existing install
-
-Pull this repo in the same folder the browser is already loading, then quit and run `launch-mac.command` again so the browser reads the new script. Refresh grok.com after that.
