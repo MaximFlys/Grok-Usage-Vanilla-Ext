@@ -2201,11 +2201,17 @@
         }
     }
 
+    function usageSection() {
+        const host = getHost();
+        return host && host.shadowRoot ? host.shadowRoot.querySelector('.gqp-usage-sec') : null;
+    }
+
     function pointInUsageHost(e) {
         const host = getHost();
         if (!host || host.dataset.gqpDock !== '1') return false;
-        if (typeof e.composedPath === 'function' && e.composedPath().indexOf(host) !== -1) return true;
-        const r = host.getBoundingClientRect();
+        const sec = usageSection();
+        if (sec && typeof e.composedPath === 'function' && e.composedPath().indexOf(sec) !== -1) return true;
+        const r = (sec || host).getBoundingClientRect();
         if (r.width < 8 || r.height < 8) return false;
         const x = e.clientX;
         const y = e.clientY;
@@ -2372,9 +2378,179 @@
             const header = panel.querySelector('.pheader');
             if (header) header.style.cursor = 'default';
         }
-        host.style.borderRadius = '8px';
-        host.style.cursor = 'pointer';
+        host.style.borderRadius = '0';
+        host.style.cursor = 'default';
+        syncUsageFrame(host);
         return true;
+    }
+
+    function frameDiagnostic() {
+        const sidebar = findSidebar();
+        const root = sidebar || document;
+        const c1 = document.querySelectorAll('a[href^="/c/"]').length;
+        const c2 = document.querySelectorAll('a[href*="/c/"]').length;
+        const inRoot = root.querySelectorAll('a[href*="/c/"]').length;
+        const bits = ['c1=' + c1, 'c2=' + c2, 'in=' + inRoot, 'side=' + (sidebar ? (sidebar.id || sidebar.tagName) : 'none')];
+        const anchors = root.querySelectorAll('a');
+        const hrefs = [];
+        for (let i = 0; i < anchors.length && hrefs.length < 5; i++) {
+            const h = anchors[i].getAttribute('href') || '';
+            if (!h || h.charAt(0) === '#') continue;
+            hrefs.push(h.slice(0, 48));
+        }
+        bits.push('hrefs=' + hrefs.join(','));
+        const titled = root.querySelectorAll('a, button, [role="link"]');
+        for (let i = 0; i < titled.length; i++) {
+            const el = titled[i];
+            const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
+            if (label.indexOf('Grok TOS') === -1 && label.indexOf('Solving Triangle') === -1) continue;
+            const r = el.getBoundingClientRect();
+            bits.push('hit=' + el.tagName + ' h=' + Math.round(r.height) + ' w=' + Math.round(r.width) + ' role=' + (el.getAttribute('role') || ''));
+            const kids = el.querySelectorAll('span, div, p');
+            bits.push('kids=' + kids.length);
+            if (kids.length) {
+                const s = getComputedStyle(kids[0]);
+                bits.push('k0=' + s.textOverflow + '/' + s.overflowX + '/' + s.paddingLeft + '/' + s.paddingRight);
+            }
+            const rs = getComputedStyle(el);
+            bits.push('rowpad=' + rs.paddingLeft + '/' + rs.paddingRight + ' rad=' + rs.borderTopLeftRadius + ' ov=' + rs.overflowX);
+            break;
+        }
+        return bits.join(' ').slice(0, 420);
+    }
+
+    // The chat row is the rounded highlight. The title inside it is shorter,
+    // leaving a gap on each side. The usage highlight uses the row. The label,
+    // the percent, and the bar use the title's gaps, so a vertical line from
+    // either end of a chat preview meets them.
+    function chatPreviewFrame(column) {
+        const root = column || findSidebar() || document;
+        const links = root.querySelectorAll('a[href^="/c/"]');
+        let best = null;
+        const limit = Math.min(links.length, 16);
+        for (let i = 0; i < limit; i++) {
+            let node = links[i];
+            let row = null;
+            let box = null;
+            while (node && node !== root && node !== document.body) {
+                const next = node.getBoundingClientRect();
+                if (next.height >= 32 && next.height <= 56 && next.width >= 120) {
+                    row = node;
+                    box = next;
+                }
+                node = node.parentElement;
+            }
+            if (!row) continue;
+            // Glyphs, then cut at the tightest overflow box (the ellipsis), so a
+            // wider row wrapper does not pull the bar past the chat title.
+            let textBox = null;
+            const range = document.createRange();
+            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null);
+            let textNode = walker.nextNode();
+            while (textNode) {
+                const parent = textNode.parentElement;
+                const raw = textNode.nodeValue || '';
+                const nestedButton = parent && parent.closest('button');
+                if (!parent || raw.trim().length < 2 || parent.closest('svg')
+                    || (nestedButton && nestedButton !== row && row.contains(nestedButton))) {
+                    textNode = walker.nextNode();
+                    continue;
+                }
+                range.selectNodeContents(textNode);
+                const rects = range.getClientRects();
+                for (let n = 0; n < rects.length; n++) {
+                    const rect = rects[n];
+                    if (rect.height < 8 || rect.height > 32) continue;
+                    let left = rect.left;
+                    let right = rect.right;
+                    let clip = parent;
+                    while (clip && clip !== row.parentElement) {
+                        const style = getComputedStyle(clip);
+                        const clips = style.textOverflow === 'ellipsis'
+                            || style.overflowX === 'hidden'
+                            || style.overflowX === 'clip';
+                        if (clips) {
+                            const cr = clip.getBoundingClientRect();
+                            const padL = parseFloat(style.paddingLeft) || 0;
+                            const padR = parseFloat(style.paddingRight) || 0;
+                            if (cr.left + padL > left) left = cr.left + padL;
+                            if (cr.right - padR < right) right = cr.right - padR;
+                        }
+                        clip = clip.parentElement;
+                    }
+                    if (left < box.left) left = box.left;
+                    if (right > box.right) right = box.right;
+                    const width = right - left;
+                    if (width < 48) continue;
+                    const leftGap = left - box.left;
+                    const rightGap = box.right - right;
+                    if (leftGap < 2 || leftGap > 48 || rightGap < 2 || rightGap > 96) continue;
+                    if (!textBox || width > textBox.width) textBox = { left, right, width };
+                }
+                textNode = walker.nextNode();
+            }
+            if (!textBox) {
+                const style = getComputedStyle(row);
+                const padL = parseFloat(style.paddingLeft) || 0;
+                const padR = parseFloat(style.paddingRight) || 0;
+                if (padL < 2 && padR < 2) continue;
+                textBox = {
+                    left: box.left + padL,
+                    right: box.right - padR,
+                    width: Math.max(0, box.width - padL - padR),
+                };
+            }
+            const fill = textBox.width;
+            if (best && fill <= best.fill) continue;
+            let radius = '';
+            let radiusNode = links[i];
+            while (radiusNode && radiusNode !== row.parentElement) {
+                const value = getComputedStyle(radiusNode).borderTopLeftRadius;
+                if (value && value !== '0px') { radius = value; break; }
+                radiusNode = radiusNode.parentElement;
+            }
+            best = {
+                fill,
+                box,
+                leftGap: textBox.left - box.left,
+                rightGap: box.right - textBox.right,
+                radius: radius || '10px',
+            };
+        }
+        return best;
+    }
+
+    let sidebarFrameObserver = null;
+
+    function syncUsageFrame(host) {
+        host = host || getHost();
+        if (!host || host.dataset.gqpDock !== '1') return;
+        const sec = usageSection();
+        if (!sec) return;
+        const column = findSidebar();
+        const frame = chatPreviewFrame(column);
+        if (!frame) {
+            sec.setAttribute('aria-label', frameDiagnostic());
+            return;
+        }
+        const hostBox = host.getBoundingClientRect();
+        const left = Math.max(0, Math.round(frame.box.left - hostBox.left));
+        const right = Math.max(0, Math.round(hostBox.right - frame.box.right));
+        const padL = Math.max(0, Math.round(frame.leftGap));
+        const padR = Math.max(0, Math.round(frame.rightGap));
+        const key = left + ',' + right + ',' + padL + ',' + padR + ',' + frame.radius;
+        sec.setAttribute('aria-label', 'aligned ' + key);
+        if (sec.dataset.gqpFrame === key) return;
+        sec.dataset.gqpFrame = key;
+        sec.style.marginLeft = left + 'px';
+        sec.style.marginRight = right + 'px';
+        sec.style.padding = '6px ' + padR + 'px 6px ' + padL + 'px';
+        sec.style.borderRadius = frame.radius;
+        sec.style.boxSizing = 'border-box';
+        if (column && !sidebarFrameObserver && typeof ResizeObserver === 'function') {
+            sidebarFrameObserver = new ResizeObserver(() => syncUsageFrame());
+            sidebarFrameObserver.observe(column);
+        }
     }
 
     // The account row sits under this tile. If their boxes overlap, the profile
@@ -2512,6 +2688,7 @@
         // In-place render — never flash a blank loading screen when content exists
         body.innerHTML = buildUsageSection(u, s);
         hasRenderedContent = true;
+        syncUsageFrame();
         updateMiniMeter();
         if (timestamp) updateFooter(timestamp);
         else if (!silent) updateFooter(Date.now());
@@ -2754,6 +2931,13 @@
 
         domObserver = new MutationObserver(() => {
             remountIfNeeded();
+            if (!window.__gqpFrameSoon) {
+                window.__gqpFrameSoon = true;
+                setTimeout(() => {
+                    window.__gqpFrameSoon = false;
+                    syncUsageFrame();
+                }, 200);
+            }
             const qb = getQueryBar();
             if (qb && qb !== queryBarElement) {
                 queryBarElement = qb;
@@ -2933,7 +3117,10 @@
             hostGuardObserver.observe(document.documentElement, { childList: true, subtree: false });
         }
         if (remountTimer) return;
-        remountTimer = setInterval(remountIfNeeded, REMOUNT_WATCH_MS);
+        remountTimer = setInterval(() => {
+            remountIfNeeded();
+            syncUsageFrame();
+        }, REMOUNT_WATCH_MS);
     }
 
     function setupSettingsClickFallback() {
@@ -3061,15 +3248,19 @@
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
-        #${PANEL_ID}.docked .gqp-usage-sec{margin:0;padding:6px 8px;border-radius:8px;cursor:pointer;background-color:transparent;position:relative}
+        /* Margins and padding are set from a chat row in syncUsageFrame.
+           The highlight is the row. Usage, the percent, and the bar share the title. */
+        #${PANEL_ID}.docked .gqp-usage-sec{margin:0;padding:6px 12px;border-radius:10px;cursor:pointer;background-color:transparent;position:relative;transition:background-color .15s ease,color .15s ease}
+        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0}
         #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:4px}
-        :host([data-gqp-dock="1"]:hover) #${PANEL_ID} .gqp-usage-sec{
-            background-color:var(--grok-bg-hover)
+        #${PANEL_ID}.docked .gqp-usage-sec:hover{
+            background-color:var(--grok-bg-hover, color-mix(in srgb, #fff 6%, transparent))
         }
-        :host([data-gqp-dock="1"]:active) #${PANEL_ID} .gqp-usage-sec{
-            background-color:var(--grok-bg-active)
+        #${PANEL_ID}.docked .gqp-usage-sec:active{
+            background-color:var(--grok-bg-active, color-mix(in srgb, #fff 10%, transparent))
         }
-        :host([data-gqp-dock="1"]:hover) #${PANEL_ID} .gqp-sec-title{color:var(--text)}
+        #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-title,
+        #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-brief{color:var(--text)}
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
@@ -3078,7 +3269,7 @@
         #${PANEL_ID} .gqp-reset-line,
         #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
-        #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 1px 2px;background:transparent;border-color:transparent}
+        #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 0 2px;background:transparent;border-color:transparent}
         #${PANEL_ID} [data-card]{cursor:pointer}
         #${PANEL_ID} .gqp-hint{font-size:10.5px;color:var(--hint);font-style:italic}
         #${PANEL_ID} .c-ok{color:var(--ok)} #${PANEL_ID} .c-warn{color:var(--warn)} #${PANEL_ID} .c-danger{color:var(--danger)}
