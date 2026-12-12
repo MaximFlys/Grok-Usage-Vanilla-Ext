@@ -3252,20 +3252,18 @@
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
         /* Docked Usage pill = grok.com sidebar Item (40×12 radius, 12px pad, ~8px inset).
-           Height is locked to the root token; syncUsageFrame aligns inset to a live row. */
+           Height is locked; syncUsageFrame aligns inset to a live row.
+           Blue progress bar stays the prior stacked 6px meter (not the 2px absolute experiment). */
         #${PANEL_ID}.docked .gqp-usage-sec{
             margin:0 var(--grok-space-2, 8px);padding:0 var(--grok-space-3, 12px);
             height:40px;max-height:40px;min-height:0;border-radius:var(--grok-radius-lg, 12px);
-            box-sizing:border-box;display:flex;flex-direction:row;align-items:center;gap:8px;
+            box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:2px;
             overflow:hidden;cursor:pointer;background-color:transparent;position:relative;
             transition:background-color .15s ease,color .15s ease
         }
         #${PANEL_ID}.docked .gqp-section.gqp-usage-sec{margin-bottom:0}
-        #${PANEL_ID}.docked .gqp-sec-title{
-            padding-left:0;margin-bottom:0;font-size:15px;font-weight:500;line-height:22.5px;
-            letter-spacing:normal;color:var(--grok-text-toolbar, color-mix(in srgb,var(--text) 43.9%,transparent))
-        }
-        #${PANEL_ID}.docked .gqp-sec-head{margin:0;gap:8px;min-width:0;flex:1;align-items:center}
+        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0;margin-bottom:0;line-height:20px}
+        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:0;gap:8px;min-height:0}
         #${PANEL_ID}.docked .gqp-usage-sec:hover{
             background-color:var(--grok-bg-hover, color-mix(in srgb, var(--grok-base-wash, #fff) 5%, transparent))
         }
@@ -3277,21 +3275,14 @@
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
-        #${PANEL_ID}.docked .gqp-sec-brief{font-size:13px;font-weight:500;color:var(--grok-text-toolbar, var(--sub))}
         #${PANEL_ID} .gqp-usage-hero,
         #${PANEL_ID} .gqp-products,
         #${PANEL_ID} .gqp-reset-line,
         #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
-        /* Thin meter along the bottom edge of the 40px Item row (not a second content block). */
-        #${PANEL_ID}.docked .gqp-usage-card{
-            position:absolute;left:var(--grok-space-3, 12px);right:var(--grok-space-3, 12px);
-            bottom:7px;padding:0;margin:0;min-height:0;border:none;background:transparent!important;
-            border-color:transparent!important;box-shadow:none;pointer-events:none
-        }
-        #${PANEL_ID}.docked .is-compact .gqp-progress{height:2px;flex-shrink:0;opacity:.9}
+        #${PANEL_ID}.docked .is-compact .gqp-progress{height:6px;flex-shrink:0}
         #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 0 2px;background:transparent;border-color:transparent}
-        #${PANEL_ID}.docked .is-compact .gqp-usage-card{padding:0}
+        #${PANEL_ID}.docked .is-compact .gqp-usage-card{padding:0;margin:0;min-height:0}
         #${PANEL_ID} [data-card]{cursor:pointer}
         #${PANEL_ID} .gqp-hint{font-size:10.5px;color:var(--hint);font-style:italic}
         #${PANEL_ID} .c-ok{color:var(--ok)} #${PANEL_ID} .c-warn{color:var(--warn)} #${PANEL_ID} .c-danger{color:var(--danger)}
