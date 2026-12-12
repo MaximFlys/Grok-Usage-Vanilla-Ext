@@ -2399,128 +2399,146 @@
             hrefs.push(h.slice(0, 48));
         }
         bits.push('hrefs=' + hrefs.join(','));
-        const titled = root.querySelectorAll('a, button, [role="link"]');
-        for (let i = 0; i < titled.length; i++) {
-            const el = titled[i];
-            const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
-            if (label.indexOf('Grok TOS') === -1 && label.indexOf('Solving Triangle') === -1) continue;
-            const r = el.getBoundingClientRect();
-            bits.push('hit=' + el.tagName + ' h=' + Math.round(r.height) + ' w=' + Math.round(r.width) + ' role=' + (el.getAttribute('role') || ''));
-            const kids = el.querySelectorAll('span, div, p');
-            bits.push('kids=' + kids.length);
-            if (kids.length) {
-                const s = getComputedStyle(kids[0]);
-                bits.push('k0=' + s.textOverflow + '/' + s.overflowX + '/' + s.paddingLeft + '/' + s.paddingRight);
-            }
-            const rs = getComputedStyle(el);
-            bits.push('rowpad=' + rs.paddingLeft + '/' + rs.paddingRight + ' rad=' + rs.borderTopLeftRadius + ' ov=' + rs.overflowX);
-            break;
-        }
         return bits.join(' ').slice(0, 420);
     }
 
-    // The chat row is the rounded highlight. The title inside it is shorter,
-    // leaving a gap on each side. The usage highlight uses the row. The label,
-    // the percent, and the bar use the title's gaps, so a vertical line from
-    // either end of a chat preview meets them.
+    function chatHistoryLinks(root) {
+        const out = [];
+        const seen = new Set();
+        const nodes = root.querySelectorAll('a[href^="/c/"], a[href*="/c/"]');
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (seen.has(el)) continue;
+            const href = el.getAttribute('href') || '';
+            if (!/\/c\/[A-Za-z0-9]/.test(href)) continue;
+            seen.add(el);
+            out.push(el);
+        }
+        return out;
+    }
+
+    function chatRowForLink(link, root) {
+        let node = link;
+        let row = null;
+        let box = null;
+        while (node && node !== root && node !== document.body) {
+            const next = node.getBoundingClientRect();
+            if (next.height >= 28 && next.height <= 64 && next.width >= 120) {
+                row = node;
+                box = next;
+            }
+            node = node.parentElement;
+        }
+        return row && box ? { row, box } : null;
+    }
+
+    function rowCornerRadius(row, link) {
+        let radiusNode = link || row;
+        while (radiusNode && radiusNode !== row.parentElement) {
+            const value = getComputedStyle(radiusNode).borderTopLeftRadius;
+            if (value && value !== '0px') return value;
+            radiusNode = radiusNode.parentElement;
+        }
+        return '10px';
+    }
+
+    // Conversation previews share one title track: an overflow/ellipsis box
+    // inside the rounded row. Use that track's content box — never glyph bounds
+    // from a short title — so the Usage bar matches every preview's width.
+    function titleTrackBox(row, box) {
+        const candidates = [row];
+        const kids = row.querySelectorAll('div, span, p, a');
+        for (let i = 0; i < kids.length; i++) {
+            const el = kids[i];
+            // Ignore icons and nested action controls (kebab, share, etc.).
+            if (el.closest('svg')) continue;
+            const nestedBtn = el.closest('button');
+            if (nestedBtn && nestedBtn !== row) continue;
+            candidates.push(el);
+        }
+        let best = null;
+        for (let i = 0; i < candidates.length; i++) {
+            const el = candidates[i];
+            const style = getComputedStyle(el);
+            const ellipsis = style.textOverflow === 'ellipsis';
+            const clips = ellipsis
+                || style.overflowX === 'hidden'
+                || style.overflowX === 'clip'
+                || style.overflow === 'hidden';
+            if (!clips) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.height < 12 || rect.height > 40 || rect.width < 64) continue;
+            if (rect.left < box.left - 1 || rect.right > box.right + 1) continue;
+            const padL = parseFloat(style.paddingLeft) || 0;
+            const padR = parseFloat(style.paddingRight) || 0;
+            const left = rect.left + padL;
+            const right = rect.right - padR;
+            const width = right - left;
+            if (width < 64) continue;
+            const leftGap = left - box.left;
+            const rightGap = box.right - right;
+            if (leftGap < 0 || leftGap > 56 || rightGap < 0 || rightGap > 120) continue;
+            const score = (ellipsis ? 1000 : 0) + width;
+            if (!best || score > best.score) {
+                best = { left, right, width, leftGap, rightGap, score };
+            }
+        }
+        if (best) return best;
+        const style = getComputedStyle(row);
+        const padL = parseFloat(style.paddingLeft) || 0;
+        const padR = parseFloat(style.paddingRight) || 0;
+        if (padL < 1 && padR < 1) return null;
+        return {
+            left: box.left + padL,
+            right: box.right - padR,
+            width: Math.max(0, box.width - padL - padR),
+            leftGap: padL,
+            rightGap: padR,
+            score: box.width - padL - padR,
+        };
+    }
+
+    // Hover highlight matches the chat row. Usage label, percent, and progress
+    // bar match the conversation preview title track (same horizontal width).
     function chatPreviewFrame(column) {
         const root = column || findSidebar() || document;
-        const links = root.querySelectorAll('a[href^="/c/"]');
+        const links = chatHistoryLinks(root);
         let best = null;
-        const limit = Math.min(links.length, 16);
+        const limit = Math.min(links.length, 24);
         for (let i = 0; i < limit; i++) {
-            let node = links[i];
-            let row = null;
-            let box = null;
-            while (node && node !== root && node !== document.body) {
-                const next = node.getBoundingClientRect();
-                if (next.height >= 32 && next.height <= 56 && next.width >= 120) {
-                    row = node;
-                    box = next;
-                }
-                node = node.parentElement;
-            }
-            if (!row) continue;
-            // Glyphs, then cut at the tightest overflow box (the ellipsis), so a
-            // wider row wrapper does not pull the bar past the chat title.
-            let textBox = null;
-            const range = document.createRange();
-            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null);
-            let textNode = walker.nextNode();
-            while (textNode) {
-                const parent = textNode.parentElement;
-                const raw = textNode.nodeValue || '';
-                const nestedButton = parent && parent.closest('button');
-                if (!parent || raw.trim().length < 2 || parent.closest('svg')
-                    || (nestedButton && nestedButton !== row && row.contains(nestedButton))) {
-                    textNode = walker.nextNode();
-                    continue;
-                }
-                range.selectNodeContents(textNode);
-                const rects = range.getClientRects();
-                for (let n = 0; n < rects.length; n++) {
-                    const rect = rects[n];
-                    if (rect.height < 8 || rect.height > 32) continue;
-                    let left = rect.left;
-                    let right = rect.right;
-                    let clip = parent;
-                    while (clip && clip !== row.parentElement) {
-                        const style = getComputedStyle(clip);
-                        const clips = style.textOverflow === 'ellipsis'
-                            || style.overflowX === 'hidden'
-                            || style.overflowX === 'clip';
-                        if (clips) {
-                            const cr = clip.getBoundingClientRect();
-                            const padL = parseFloat(style.paddingLeft) || 0;
-                            const padR = parseFloat(style.paddingRight) || 0;
-                            if (cr.left + padL > left) left = cr.left + padL;
-                            if (cr.right - padR < right) right = cr.right - padR;
-                        }
-                        clip = clip.parentElement;
-                    }
-                    if (left < box.left) left = box.left;
-                    if (right > box.right) right = box.right;
-                    const width = right - left;
-                    if (width < 48) continue;
-                    const leftGap = left - box.left;
-                    const rightGap = box.right - right;
-                    if (leftGap < 2 || leftGap > 48 || rightGap < 2 || rightGap > 96) continue;
-                    if (!textBox || width > textBox.width) textBox = { left, right, width };
-                }
-                textNode = walker.nextNode();
-            }
-            if (!textBox) {
-                const style = getComputedStyle(row);
-                const padL = parseFloat(style.paddingLeft) || 0;
-                const padR = parseFloat(style.paddingRight) || 0;
-                if (padL < 2 && padR < 2) continue;
-                textBox = {
-                    left: box.left + padL,
-                    right: box.right - padR,
-                    width: Math.max(0, box.width - padL - padR),
-                };
-            }
-            const fill = textBox.width;
-            if (best && fill <= best.fill) continue;
-            let radius = '';
-            let radiusNode = links[i];
-            while (radiusNode && radiusNode !== row.parentElement) {
-                const value = getComputedStyle(radiusNode).borderTopLeftRadius;
-                if (value && value !== '0px') { radius = value; break; }
-                radiusNode = radiusNode.parentElement;
-            }
+            const found = chatRowForLink(links[i], root);
+            if (!found) continue;
+            const track = titleTrackBox(found.row, found.box);
+            if (!track) continue;
+            if (best && track.width <= best.fill) continue;
             best = {
-                fill,
-                box,
-                leftGap: textBox.left - box.left,
-                rightGap: box.right - textBox.right,
-                radius: radius || '10px',
+                fill: track.width,
+                box: found.box,
+                leftGap: track.leftGap,
+                rightGap: track.rightGap,
+                radius: rowCornerRadius(found.row, links[i]),
             };
         }
         return best;
     }
 
     let sidebarFrameObserver = null;
+
+    function applyUsageFrame(sec, hostBox, frame, label) {
+        const left = Math.max(0, Math.round(frame.box.left - hostBox.left));
+        const right = Math.max(0, Math.round(hostBox.right - frame.box.right));
+        const padL = Math.max(0, Math.round(frame.leftGap));
+        const padR = Math.max(0, Math.round(frame.rightGap));
+        const key = left + ',' + right + ',' + padL + ',' + padR + ',' + frame.radius;
+        sec.setAttribute('aria-label', (label || 'aligned') + ' ' + key);
+        if (sec.dataset.gqpFrame === key) return;
+        sec.dataset.gqpFrame = key;
+        sec.style.marginLeft = left + 'px';
+        sec.style.marginRight = right + 'px';
+        sec.style.padding = '6px ' + padR + 'px 6px ' + padL + 'px';
+        sec.style.borderRadius = frame.radius;
+        sec.style.boxSizing = 'border-box';
+    }
 
     function syncUsageFrame(host) {
         host = host || getHost();
@@ -2533,20 +2551,7 @@
             sec.setAttribute('aria-label', frameDiagnostic());
             return;
         }
-        const hostBox = host.getBoundingClientRect();
-        const left = Math.max(0, Math.round(frame.box.left - hostBox.left));
-        const right = Math.max(0, Math.round(hostBox.right - frame.box.right));
-        const padL = Math.max(0, Math.round(frame.leftGap));
-        const padR = Math.max(0, Math.round(frame.rightGap));
-        const key = left + ',' + right + ',' + padL + ',' + padR + ',' + frame.radius;
-        sec.setAttribute('aria-label', 'aligned ' + key);
-        if (sec.dataset.gqpFrame === key) return;
-        sec.dataset.gqpFrame = key;
-        sec.style.marginLeft = left + 'px';
-        sec.style.marginRight = right + 'px';
-        sec.style.padding = '6px ' + padR + 'px 6px ' + padL + 'px';
-        sec.style.borderRadius = frame.radius;
-        sec.style.boxSizing = 'border-box';
+        applyUsageFrame(sec, host.getBoundingClientRect(), frame, 'aligned');
         if (column && !sidebarFrameObserver && typeof ResizeObserver === 'function') {
             sidebarFrameObserver = new ResizeObserver(() => syncUsageFrame());
             sidebarFrameObserver.observe(column);
@@ -3248,8 +3253,8 @@
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
-        /* Margins and padding are set from a chat row in syncUsageFrame.
-           The highlight is the row. Usage, the percent, and the bar share the title. */
+        /* Margins/padding come from syncUsageFrame: highlight = chat row,
+           bar/label = conversation preview title track (ellipsis box). */
         #${PANEL_ID}.docked .gqp-usage-sec{margin:0;padding:6px 12px;border-radius:10px;cursor:pointer;background-color:transparent;position:relative;transition:background-color .15s ease,color .15s ease}
         #${PANEL_ID}.docked .gqp-sec-title{padding-left:0}
         #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:4px}
