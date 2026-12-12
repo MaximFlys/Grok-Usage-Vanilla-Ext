@@ -1,70 +1,75 @@
-# Grok Quota Display Pro (sidebar)
+# Grok Quota Display Pro
 
-Unpacked Chrome/Brave extension that shows weekly grok.com usage in the left sidebar, above the account tile.
+Manifest V3 Chrome/Brave extension that docks weekly [grok.com](https://grok.com) usage into the left sidebar, directly above the account tile.
 
-This is an open-source edit of [BExhei’s Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) (Greasy Fork 578827, v3.2.4). The original and these changes are GPL-3.0. See `LICENSE`.
+Fork of [BExhei’s Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) ([Greasy Fork 578827](https://greasyfork.org/scripts/578827-grok-quota-display-pro), v3.2.4), adapted as an unpacked extension. Licensed under [GPL-3.0](LICENSE).
 
-## Reinstall the latest version
+## Features
 
-Do this when asked to install or update the extension on this Mac. The browser loads the files from the checkout path stored in its profile. That path is `$HOME/GrokQuotaDisplayPro`. Do not clone a second copy, and do not move the folder.
+- Weekly usage percent and progress bar in the grok.com sidebar
+- Click the row to open (or close) grok.com’s native Settings → Usage screen
+- Background refresh about every 5 minutes from grok.com’s weekly credits API
+- Sidebar-only UI: no floating card, Grok Bot bar, model chips, reset controls, or header chrome
 
-If the folder is missing:
+## Install
+
+### Load unpacked (Chrome or Brave)
+
+1. Clone this repository (or download the source).
+2. Open `chrome://extensions` (or `brave://extensions`).
+3. Turn on **Developer mode**.
+4. Click **Load unpacked** and select this repository folder (the one that contains `manifest.json`).
+5. Open or refresh [https://grok.com](https://grok.com).
+
+Keep Developer mode on. Chrome 134+ disables unpacked extensions when it is off.
+
+### Optional: Mac helper
+
+After the first Load unpacked, macOS users can update and restart the browser that already has this folder installed:
 
 ```sh
 git clone https://github.com/MaximFlys/grok-quota-display-pro.git "$HOME/GrokQuotaDisplayPro"
 chmod +x "$HOME/GrokQuotaDisplayPro/launch-mac.command"
-```
-
-Then run:
-
-```sh
 "$HOME/GrokQuotaDisplayPro/launch-mac.command"
 ```
 
-The script fast-forwards this checkout (`git pull --ff-only`) and, when the folder is already an enabled unpacked extension, quits that browser and opens it again with the last session. A normal start reads `manifest.json` and `userscript.js` from disk, so the restart is the reload. Opening Chrome from the Dock after that keeps the extension. Refresh https://grok.com. The Usage row is at the bottom of the left sidebar, just above the account name.
+If `$HOME/GrokQuotaDisplayPro` already exists, run `git pull` there (or just run `launch-mac.command`, which does a fast-forward pull) instead of cloning again.
 
-The script exits 2 when this path is not installed yet. The first install cannot be done from the command line on current Chrome. Do these steps once, then run the script again:
+`launch-mac.command` pulls the latest commit, then quits and reopens Google Chrome or Brave when this path is already enabled as an unpacked extension. It does not install the extension the first time — use Load unpacked once, then use the helper for later updates.
 
-1. Open `chrome://extensions`.
-2. Turn **Developer mode** on and leave it on. Chrome 134 and later disables unpacked extensions when Developer mode is off.
-3. Click **Load unpacked** and choose `$HOME/GrokQuotaDisplayPro`.
+Modern Chrome ignores `--load-extension` for branded builds, so the helper never passes that flag.
 
-After that one visit, later requests are only the script. Do not ask for Load unpacked again when the script prints `Restarted`.
+## Usage
 
-### What not to do
+With the extension loaded and the grok.com sidebar expanded:
 
-Chrome 159 on this Mac rejects the old install tricks. Do not use them.
+- A **Usage** row appears at the bottom of the left sidebar, above your account name.
+- The muted percentage and blue progress bar reflect your weekly credit usage.
+- Click the row to open grok.com’s own Usage screen; click again while that screen is open to close it.
+- The row is hidden when the sidebar is collapsed to a narrow rail (no account tile to dock against).
 
-- Do not pass `--load-extension`. Chrome 137 and later ignores it on branded Chrome, including with `--disable-features=DisableLoadExtensionCommandLineSwitch`. That feature flag is gone.
-- Do not start the default profile with `--remote-debugging-port`. Chrome 136 and later refuses it and prints `DevTools remote debugging requires a non-default data directory`. `--disable-features=DevToolsDebuggingRestrictions` is not in Chrome 159, so it does not lift that block.
-- Do not copy `~/Library/Application Support/Google/Chrome` to another `--user-data-dir` to get a debug port. Chrome treats the copy as a stolen profile and signs the user out of Google.
-- Do not edit `Secure Preferences` or `Preferences` to insert the extension. Chrome checks those files and drops the edit.
-- Do not turn Developer mode off.
+## Update
 
-`launch-mac.command` checks `Default/Secure Preferences` for this folder with an empty `disable_reasons` and Developer mode on. It restarts Google Chrome when that record is there, otherwise Brave. It does not restart a browser that does not have the record.
+Pull the latest changes in the same folder the browser already loads, then either:
 
-## What the panel shows
+- Reload the extension on `chrome://extensions` / `brave://extensions`, or
+- On Mac, run `launch-mac.command` again if that folder is already installed.
 
-The panel is part of the grok.com sidebar, not a floating card. It shows one Usage card.
-
-- The row shows the word Usage in the same type as the Chats and Bots headers, with a muted percentage beside it. Click it to open grok.com's own Usage screen, the native usage bar. Click again while that screen is open to close it.
-- Product id 9 is labeled Grok Bot.
-- The card hides when the sidebar is collapsed to a narrow rail.
-
-Usage numbers come from grok.com’s own weekly credits response and refresh in the background about every 5 minutes.
-
-## Changes from upstream 3.2.4
-
-- Docked into the left sidebar, directly above the account tile.
-- Weekly Usage only. The separate Grok Bot bar, Current model chips, light-mode button, SuperGrok badge, refresh button, minimize button, reset line, and dropdown arrow are not shown.
-- The percentage stays small and muted. The card does not expand. A click opens grok.com's Usage dialog.
-- Colors follow grok.com’s dark sidebar.
-
-`manifest.json` loads `userscript.js` on `https://grok.com/*` at document start, in the page’s main world.
+Refresh [https://grok.com](https://grok.com) afterward.
 
 ## Files
 
-- `manifest.json` — Chrome extension manifest
-- `userscript.js` — the panel
-- `launch-mac.command` — pull this checkout and restart the browser that already loads it
-- `LICENSE` — GPL-3.0
+| File | Role |
+|------|------|
+| `manifest.json` | Chrome MV3 manifest |
+| `userscript.js` | Content script / sidebar panel |
+| `launch-mac.command` | Optional Mac pull + browser restart helper |
+| `LICENSE` | GPL-3.0 |
+
+## Credits
+
+Based on **BExhei**’s [Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) userscript ([Greasy Fork 578827](https://greasyfork.org/scripts/578827-grok-quota-display-pro)).
+
+## License
+
+[GPL-3.0](LICENSE)
