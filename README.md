@@ -21,15 +21,15 @@ Works on Windows, macOS, and Linux. Use any folder you like; the browser remembe
 ### 1. Clone the repo
 
 ```sh
-git clone https://github.com/MaximFlys/grok-quota-display-pro.git
-cd grok-quota-display-pro
+git clone https://github.com/MaximFlys/grok-usage-vanilla-ext.git
+cd grok-usage-vanilla-ext
 ```
 
 Optional: clone into a specific directory instead of the default folder name:
 
 ```sh
-git clone https://github.com/MaximFlys/grok-quota-display-pro.git path/to/grok-quota-display-pro
-cd path/to/grok-quota-display-pro
+git clone https://github.com/MaximFlys/grok-usage-vanilla-ext.git path/to/grok-usage-vanilla-ext
+cd path/to/grok-usage-vanilla-ext
 ```
 
 ### 2. Load unpacked (Chrome / Brave / Edge)

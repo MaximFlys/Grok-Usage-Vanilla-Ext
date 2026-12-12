@@ -6,7 +6,7 @@
 // @name:zh-HK         Grok 用量 Vanilla Ext
 // @name:zh-SG         Grok 用量 Vanilla Ext
 // @name:zh-TW         Grok 用量 Vanilla Ext
-// @namespace          https://github.com/MaximFlys/grok-quota-display-pro
+// @namespace          https://github.com/MaximFlys/grok-usage-vanilla-ext
 // @version            3.3.0
 // @description        Sidebar weekly Grok usage on grok.com; click opens native Usage. Modified fork of Greasy Fork 578827.
 // @description:en     Sidebar weekly Grok usage on grok.com; click opens native Usage. Modified fork of Greasy Fork 578827.
@@ -21,14 +21,14 @@
 // @match              https://grok.com/*
 // @grant              none
 // @license            GPL-3.0
-// @homepageURL        https://github.com/MaximFlys/grok-quota-display-pro
-// @supportURL         https://github.com/MaximFlys/grok-quota-display-pro/issues
+// @homepageURL        https://github.com/MaximFlys/grok-usage-vanilla-ext
+// @supportURL         https://github.com/MaximFlys/grok-usage-vanilla-ext/issues
 // ==/UserScript==
 
 /*
  * Grok Usage Vanilla Ext — modified fork of BExhei's Grok Quota Display Pro
  * (Greasy Fork 578827, v3.2.4).
- * Maintainer: MaximFlys — https://github.com/MaximFlys/grok-quota-display-pro
+ * Maintainer: MaximFlys — https://github.com/MaximFlys/grok-usage-vanilla-ext
  * Modified: 2026-12-11 — sidebar-only weekly Usage UI for Chrome MV3 unpacked install.
  * Original and this fork: GPL-3.0.
  * Greasy Fork @downloadURL/@updateURL removed so userscript managers cannot
