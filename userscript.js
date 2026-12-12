@@ -6,26 +6,33 @@
 // @name:zh-HK         Grok 用量顯示 Pro
 // @name:zh-SG         Grok 用量显示 Pro
 // @name:zh-TW         Grok 用量顯示 Pro
-// @namespace          https://github.com/BExhei/Grok-Quota-Display-Pro
-// @version            3.2.4
-// @description        Grok weekly usage + Grok Bot weekly limit + one-click usage-limit reset + model chips for Auto / Fast / Expert / Build / Heavy; silent refresh
-// @description:en     Grok weekly usage + Grok Bot weekly limit + one-click usage-limit reset + model chips for Auto / Fast / Expert / Build / Heavy; silent refresh
-// @description:zh     显示 Grok 每周用量和 Grok Bot 每周限额，支持一键重置额度，并标注当前模型（自动 / 快速 / 专家 / 构建 / 重度）
-// @description:zh-CN  显示 Grok 每周用量和 Grok Bot 每周限额，支持一键重置额度，并标注当前模型（自动 / 快速 / 专家 / 构建 / 重度）
-// @description:zh-HK  顯示 Grok 每週用量和 Grok Bot 每週限額，支援一鍵重置額度，並標註當前模型（自動 / 快速 / 專家 / 構建 / 重度）
-// @description:zh-SG  显示 Grok 每周用量和 Grok Bot 每周限额，支持一键重置额度，并标注当前模型（自动 / 快速 / 专家 / 构建 / 重度）
-// @description:zh-TW  顯示 Grok 每週用量和 Grok Bot 每週限額，支援一鍵重置額度，並標註當前模型（自動 / 快速 / 專家 / 構建 / 重度）
+// @namespace          https://github.com/MaximFlys/grok-quota-display-pro
+// @version            3.3.0
+// @description        Sidebar weekly Grok usage on grok.com; click opens native Usage. Modified fork of Greasy Fork 578827.
+// @description:en     Sidebar weekly Grok usage on grok.com; click opens native Usage. Modified fork of Greasy Fork 578827.
+// @description:zh     在 grok.com 左侧边栏显示每周用量；点击打开原生用量页。基于 Greasy Fork 578827 的修改版。
+// @description:zh-CN  在 grok.com 左侧边栏显示每周用量；点击打开原生用量页。基于 Greasy Fork 578827 的修改版。
+// @description:zh-HK  在 grok.com 左側邊欄顯示每週用量；點擊打開原生用量頁。基於 Greasy Fork 578827 的修改版。
+// @description:zh-SG  在 grok.com 左侧边栏显示每周用量；点击打开原生用量页。基于 Greasy Fork 578827 的修改版。
+// @description:zh-TW  在 grok.com 左側邊欄顯示每週用量；點擊打開原生用量頁。基於 Greasy Fork 578827 的修改版。
 // @run-at             document-start
-// @author             BExhei
+// @author             BExhei; modified by MaximFlys
 // @icon               https://www.google.com/s2/favicons?sz=64&domain=grok.com
 // @match              https://grok.com/*
 // @grant              none
 // @license            GPL-3.0
-// @homepageURL        https://greasyfork.org/zh-CN/scripts/578827-grok-quota-display-pro
-// @supportURL         https://greasyfork.org/zh-CN/scripts/578827-grok-quota-display-pro/feedback
-// @downloadURL https://update.greasyfork.org/scripts/578827/Grok%20Quota%20Display%20Pro.user.js
-// @updateURL https://update.greasyfork.org/scripts/578827/Grok%20Quota%20Display%20Pro.meta.js
+// @homepageURL        https://github.com/MaximFlys/grok-quota-display-pro
+// @supportURL         https://github.com/MaximFlys/grok-quota-display-pro/issues
 // ==/UserScript==
+
+/*
+ * Modified fork of BExhei's Grok Quota Display Pro (Greasy Fork 578827, v3.2.4).
+ * Maintainer: MaximFlys — https://github.com/MaximFlys/grok-quota-display-pro
+ * Modified: 2026-12-11 — sidebar-only weekly Usage UI for Chrome MV3 unpacked install.
+ * Original and this fork: GPL-3.0.
+ * Greasy Fork @downloadURL/@updateURL removed so userscript managers cannot
+ * auto-overwrite this fork with upstream 578827.
+ */
 
 (function () {
     'use strict';
@@ -683,7 +690,7 @@
     // First open: page/session often not ready — wait + retry before giving up
     const STARTUP_DELAY_MS = 1200;
     const STARTUP_RETRY_DELAYS_MS = [0, 700, 1500, 2800, 4500];
-    const VERSION = '3.2.4';
+    const VERSION = '3.3.0';
     const WARM_RETRY_MS = 12000;
     const WARM_ATTEMPT_MAX = 12;
     const REMOUNT_WATCH_MS = 700;
@@ -2067,7 +2074,7 @@
 
     function escapeHtml(s) {
         return String(s).replace(/[&<>"']/g, (ch) => ({
-            '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;',
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
         }[ch]));
     }
 

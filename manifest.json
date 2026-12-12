@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Grok Quota Display Pro",
-  "version": "3.2.4",
-  "description": "Greasy Fork 578827. Weekly Grok usage, Grok Bot limit, and model chips on grok.com.",
+  "version": "3.3.0",
+  "description": "Sidebar weekly Grok usage on grok.com. Click opens native Usage. Fork of Greasy Fork 578827.",
   "content_scripts": [
     {
       "matches": ["https://grok.com/*"],

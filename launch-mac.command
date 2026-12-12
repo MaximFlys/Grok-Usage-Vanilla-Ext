@@ -1,5 +1,7 @@
 #!/bin/zsh
-# Update this checkout and restart the browser that already loads it.
+# Optional macOS-only helper: update this checkout and restart the browser
+# that already loads it as an unpacked extension.
+# Windows/Linux: use `git pull --ff-only` and Reload on the extensions page.
 # Chrome 137+ ignores --load-extension. Do not pass that flag.
 set -euo pipefail
 
@@ -10,7 +12,8 @@ if [[ ! -f "$EXT/manifest.json" ]]; then
 fi
 
 if [[ -d "$EXT/.git" ]]; then
-  git -C "$EXT" -c credential.helper='!gh auth git-credential' pull --ff-only
+  # Plain git pull — uses whatever credentials git already has configured.
+  git -C "$EXT" pull --ff-only
   echo "At $(git -C "$EXT" rev-parse --short HEAD) $(git -C "$EXT" log -1 --format=%s)"
 fi
 
