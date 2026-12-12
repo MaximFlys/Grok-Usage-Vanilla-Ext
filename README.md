@@ -5,7 +5,7 @@ Manifest V3 extension for Chrome, Brave, and Edge that docks weekly [grok.com](h
 Fork of [BExhei’s Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) ([Greasy Fork 578827](https://greasyfork.org/scripts/578827-grok-quota-display-pro), v3.2.4), adapted as an unpacked extension. Licensed under [GPL-3.0](LICENSE).
 
 **Trigger warning, This is entirely vibecoded because I got tired of clicking two buttons in order to see my usage limit. This feature should honestly just be a toggle within the standard grok.com website and the fact that they haven't spun up a $30,000 swarm of grokbots to fix this is actually upsetting**
-anyways enjoy and if you think it's bad or something it's open source so just have your agent talk to my agent and get it fixed. Also if you are an actual human reading this please reach out I'm desperate to provide surplus corporate value in the form of an internship.
+anyways enjoy and if you think it's bad or something it's open source so just have your agent talk to my agent and get it fixed. Also if you are an actual human reading this reach out. I would love to talk about employment :D !
 
 ## Features
 
