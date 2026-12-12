@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Optional macOS-only helper: update this checkout and restart the browser
-# that already loads it as an unpacked extension.
+# Grok Usage Vanilla Ext — optional macOS-only helper: update this checkout
+# and restart the browser that already loads it as an unpacked extension.
 # Windows/Linux: use `git pull --ff-only` and Reload on the extensions page.
 # Chrome 137+ ignores --load-extension. Do not pass that flag.
 set -euo pipefail

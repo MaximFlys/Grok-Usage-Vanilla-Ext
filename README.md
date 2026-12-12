@@ -1,4 +1,4 @@
-# Grok Usage Vanilla Ext.
+# Grok Usage Vanilla Ext
 
 Manifest V3 extension for Chrome, Brave, and Edge that docks weekly [grok.com](https://grok.com) usage into the left sidebar, directly above the account tile.
 
@@ -21,15 +21,15 @@ Works on Windows, macOS, and Linux. Use any folder you like; the browser remembe
 ### 1. Clone the repo
 
 ```sh
-git clone https://github.com/MaximFlys/grok-quota-display-pro.git
-cd grok-quota-display-pro
+git clone https://github.com/MaximFlys/grok-usage-vanilla-ext.git
+cd grok-usage-vanilla-ext
 ```
 
 Optional: clone into a specific directory instead of the default folder name:
 
 ```sh
-git clone https://github.com/MaximFlys/grok-quota-display-pro.git path/to/grok-quota-display-pro
-cd path/to/grok-quota-display-pro
+git clone https://github.com/MaximFlys/grok-usage-vanilla-ext.git path/to/grok-usage-vanilla-ext
+cd path/to/grok-usage-vanilla-ext
 ```
 
 ### 2. Load unpacked (Chrome / Brave / Edge)
@@ -105,7 +105,7 @@ Refresh [https://grok.com](https://grok.com) afterward.
 
 ## Credits
 
-- Based on **BExhei**’s [Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) userscript ([Greasy Fork 578827](https://greasyfork.org/scripts/578827-grok-quota-display-pro)). This repository is a modified fork (sidebar build); both the original and this fork are GPL-3.0.
+- Based on **BExhei**’s [Grok Quota Display Pro](https://github.com/BExhei/Grok-Quota-Display-Pro) userscript ([Greasy Fork 578827](https://greasyfork.org/scripts/578827-grok-quota-display-pro)). **Grok Usage Vanilla Ext** is a modified fork (sidebar build); both the original and this fork are GPL-3.0.
 - Model-detection helpers include ideas inspired by **lqzone**’s Grok Rate Limit Display.
 
 ## License

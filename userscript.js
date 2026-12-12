@@ -1,12 +1,12 @@
 // ==UserScript==
-// @name               Grok Quota Display Pro
-// @name:en            Grok Quota Display Pro
-// @name:zh            Grok 用量显示 Pro
-// @name:zh-CN         Grok 用量显示 Pro
-// @name:zh-HK         Grok 用量顯示 Pro
-// @name:zh-SG         Grok 用量显示 Pro
-// @name:zh-TW         Grok 用量顯示 Pro
-// @namespace          https://github.com/MaximFlys/grok-quota-display-pro
+// @name               Grok Usage Vanilla Ext
+// @name:en            Grok Usage Vanilla Ext
+// @name:zh            Grok 用量 Vanilla Ext
+// @name:zh-CN         Grok 用量 Vanilla Ext
+// @name:zh-HK         Grok 用量 Vanilla Ext
+// @name:zh-SG         Grok 用量 Vanilla Ext
+// @name:zh-TW         Grok 用量 Vanilla Ext
+// @namespace          https://github.com/MaximFlys/grok-usage-vanilla-ext
 // @version            3.3.0
 // @description        Sidebar weekly Grok usage on grok.com; click opens native Usage. Modified fork of Greasy Fork 578827.
 // @description:en     Sidebar weekly Grok usage on grok.com; click opens native Usage. Modified fork of Greasy Fork 578827.
@@ -21,13 +21,14 @@
 // @match              https://grok.com/*
 // @grant              none
 // @license            GPL-3.0
-// @homepageURL        https://github.com/MaximFlys/grok-quota-display-pro
-// @supportURL         https://github.com/MaximFlys/grok-quota-display-pro/issues
+// @homepageURL        https://github.com/MaximFlys/grok-usage-vanilla-ext
+// @supportURL         https://github.com/MaximFlys/grok-usage-vanilla-ext/issues
 // ==/UserScript==
 
 /*
- * Modified fork of BExhei's Grok Quota Display Pro (Greasy Fork 578827, v3.2.4).
- * Maintainer: MaximFlys — https://github.com/MaximFlys/grok-quota-display-pro
+ * Grok Usage Vanilla Ext — modified fork of BExhei's Grok Quota Display Pro
+ * (Greasy Fork 578827, v3.2.4).
+ * Maintainer: MaximFlys — https://github.com/MaximFlys/grok-usage-vanilla-ext
  * Modified: 2026-12-11 — sidebar-only weekly Usage UI for Chrome MV3 unpacked install.
  * Original and this fork: GPL-3.0.
  * Greasy Fork @downloadURL/@updateURL removed so userscript managers cannot
@@ -682,8 +683,8 @@
     }
 
     // ─── Constants ───
-    const PANEL_ID = 'grok-quota-pro';
-    const HOST_ID = 'grok-quota-pro-host';
+    const PANEL_ID = 'grok-usage-vanilla-ext';
+    const HOST_ID = 'grok-usage-vanilla-ext-host';
     const WEEKLY_REFRESH_MS = 5 * 60 * 1000; // 5 min for weekly credits API
     const MODEL_POLL_MS = 1500;              // light local model-chip sync (no network)
     const FETCH_TIMEOUT_MS = 10000;
@@ -1158,7 +1159,7 @@
                     const parsed = parseRemainingResets(buf);
                     lastResetRpcBase = base;
                     if (!parsed) {
-                        console.warn('[GrokQuotaPro] GetRemainingResets empty', base, 'bytes', buf.byteLength);
+                        console.warn('[GrokUsageVanillaExt] GetRemainingResets empty', base, 'bytes', buf.byteLength);
                     }
                     return parsed;
                 } catch (e) {
@@ -1890,7 +1891,7 @@
                 return cachedWeeklyUsage;
             }
         } catch (e) {
-            console.warn('[GrokQuotaPro] weekly usage fetch failed:', e);
+            console.warn('[GrokUsageVanillaExt] weekly usage fetch failed:', e);
         }
         await refreshResetToken(!!force, attempts).catch(() => {});
         // Return stale cache if available
@@ -1913,7 +1914,7 @@
             lastResetFetchAt = Date.now();
             return cachedResetToken;
         } catch (e) {
-            console.warn('[GrokQuotaPro] remaining resets fetch failed:', e);
+            console.warn('[GrokUsageVanillaExt] remaining resets fetch failed:', e);
             if (cachedResetToken && cachedResetToken.validityEnd
                 && cachedResetToken.validityEnd.getTime() > Date.now()) {
                 return cachedResetToken;
@@ -2727,7 +2728,7 @@
             }
             return;
         } catch (e) {
-            console.warn('[GrokQuotaPro] redeem reset failed:', e);
+            console.warn('[GrokUsageVanillaExt] redeem reset failed:', e);
             alert(L.resetFail);
         } finally {
             isRedeemingReset = false;
@@ -2829,7 +2830,7 @@
                 }
             }
         } catch (e) {
-            console.warn('[GrokQuotaPro] refreshData error:', e);
+            console.warn('[GrokUsageVanillaExt] refreshData error:', e);
             // Avoid permanent "加载失败" after a single early miss
             if (!hasRenderedContent) {
                 const sub = detectSubscription();
