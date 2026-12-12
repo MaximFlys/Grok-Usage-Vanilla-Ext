@@ -1,4 +1,4 @@
-# Grok Quota Display Pro (sidebar)
+# Grok Usage Vanilla Ext
 
 Manifest V3 extension for Chrome, Brave, and Edge that docks weekly [grok.com](https://grok.com) usage into the left sidebar, directly above the account tile.
 
