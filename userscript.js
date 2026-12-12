@@ -2527,6 +2527,89 @@
 
     let sidebarFrameObserver = null;
 
+    // Profile avatar circle in the account row (usually 28px md). Prefer the
+    // painted circular root over the inner <img>.
+    function findProfileAvatar(column) {
+        const trigger = accountTrigger();
+        const tile = trigger || (column ? findAccountTile(column) : null);
+        if (!tile) return null;
+        const scope = trigger || tile;
+        const nodes = scope.querySelectorAll('img, span, div');
+        let best = null;
+        let bestScore = -1;
+        const scopeBox = scope.getBoundingClientRect();
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            const r = el.getBoundingClientRect();
+            if (r.width < 16 || r.width > 40 || r.height < 16 || r.height > 40) continue;
+            if (Math.abs(r.width - r.height) > 3) continue;
+            if (r.left < scopeBox.left - 2 || r.left > scopeBox.left + 48) continue;
+            const style = getComputedStyle(el);
+            const rad = style.borderTopLeftRadius || '';
+            const circle = rad === '999px' || rad === '50%'
+                || ((parseFloat(rad) || 0) >= r.width / 2 - 1);
+            let score = 0;
+            if (el.tagName === 'IMG') score += 40;
+            if (circle) score += 35;
+            if (r.width >= 24 && r.width <= 32) score += 20;
+            score += Math.max(0, 50 - (r.left - scopeBox.left));
+            if (score > bestScore) {
+                best = el;
+                bestScore = score;
+            }
+        }
+        if (!best) return null;
+        if (best.tagName === 'IMG') {
+            let parent = best.parentElement;
+            for (let d = 0; parent && d < 3; d++) {
+                const r = parent.getBoundingClientRect();
+                const style = getComputedStyle(parent);
+                const rad = style.borderTopLeftRadius || '';
+                const circle = rad === '999px' || rad === '50%'
+                    || ((parseFloat(rad) || 0) >= r.width / 2 - 1);
+                if (circle && Math.abs(r.width - r.height) <= 3 && r.width >= 16 && r.width <= 40) {
+                    return parent;
+                }
+                parent = parent.parentElement;
+            }
+        }
+        return best;
+    }
+
+    // Expand the stacked 6px bar so its left edge meets the avatar's outer
+    // edge, with the same inset mirrored on the right (centered in the pill).
+    function syncProgressBarToAvatar(sec, column) {
+        const card = sec.querySelector('.gqp-usage-card');
+        if (!card) return '0';
+        const secBox = sec.getBoundingClientRect();
+        if (secBox.width < 40) return '0';
+
+        const padL = parseFloat(getComputedStyle(sec).paddingLeft) || 0;
+        const padR = parseFloat(getComputedStyle(sec).paddingRight) || 0;
+        const avatar = findProfileAvatar(column);
+        let insetFromPill;
+        if (avatar) {
+            insetFromPill = avatar.getBoundingClientRect().left - secBox.left;
+        } else {
+            // Footer 8px + trigger pad-inline-start 8px → avatar at column+16.
+            const col = column || findSidebar();
+            const colBox = col ? col.getBoundingClientRect() : secBox;
+            const avatarLeft = colBox.left + cssVarPx('--grok-space-2', 8) * 2;
+            insetFromPill = avatarLeft - secBox.left;
+        }
+
+        const minBar = 48;
+        const maxInset = Math.max(0, (secBox.width - minBar) / 2);
+        insetFromPill = Math.max(0, Math.min(insetFromPill, maxInset));
+        // Equal L/R from the pill edges: pull the card out of the label padding.
+        const margin = Math.round(insetFromPill - (padL + padR) / 2);
+        card.style.marginLeft = margin + 'px';
+        card.style.marginRight = margin + 'px';
+        card.style.width = 'auto';
+        card.style.alignSelf = 'stretch';
+        return String(margin);
+    }
+
     function syncUsageFrame(host) {
         host = host || getHost();
         if (!host || host.dataset.gqpDock !== '1') return;
@@ -2534,22 +2617,26 @@
         if (!sec) return;
         const column = findSidebar();
         const frame = nativeNavFrame(column, host);
-        const key = [
+        const pillKey = [
             frame.marginL, frame.marginR, frame.padT, frame.padR, frame.padB, frame.padL,
             frame.height, frame.radius, frame.source,
         ].join(',');
-        if (sec.dataset.gqpFrame === key) return;
-        sec.dataset.gqpFrame = key;
-        sec.style.marginLeft = frame.marginL + 'px';
-        sec.style.marginRight = frame.marginR + 'px';
-        sec.style.marginTop = '0';
-        sec.style.marginBottom = '0';
-        sec.style.padding = frame.padT + 'px ' + frame.padR + 'px ' + frame.padB + 'px ' + frame.padL + 'px';
-        sec.style.height = frame.height + 'px';
-        sec.style.maxHeight = frame.height + 'px';
-        sec.style.minHeight = '0';
-        sec.style.borderRadius = frame.radius;
-        sec.style.boxSizing = 'border-box';
+        // Apply pill geometry first so avatar math uses the final box.
+        if (sec.dataset.gqpFrame !== pillKey) {
+            sec.dataset.gqpFrame = pillKey;
+            sec.style.marginLeft = frame.marginL + 'px';
+            sec.style.marginRight = frame.marginR + 'px';
+            sec.style.marginTop = '0';
+            sec.style.marginBottom = '0';
+            sec.style.padding = frame.padT + 'px ' + frame.padR + 'px ' + frame.padB + 'px ' + frame.padL + 'px';
+            sec.style.height = frame.height + 'px';
+            sec.style.maxHeight = frame.height + 'px';
+            sec.style.minHeight = '0';
+            sec.style.borderRadius = frame.radius;
+            sec.style.boxSizing = 'border-box';
+        }
+        const barKey = syncProgressBarToAvatar(sec, column);
+        if (sec.dataset.gqpBar !== barKey) sec.dataset.gqpBar = barKey;
         if (column && !sidebarFrameObserver && typeof ResizeObserver === 'function') {
             sidebarFrameObserver = new ResizeObserver(() => syncUsageFrame());
             sidebarFrameObserver.observe(column);
@@ -3253,7 +3340,8 @@
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
         /* Docked Usage pill = grok.com sidebar Item (40×12 radius, 12px pad, ~8px inset).
            Height is locked; syncUsageFrame aligns inset to a live row.
-           Blue progress bar stays the prior stacked 6px meter (not the 2px absolute experiment). */
+           Blue bar stays stacked 6px; syncProgressBarToAvatar sets equal L/R margins
+           so the bar ends meet the profile avatar's outer edge. */
         #${PANEL_ID}.docked .gqp-usage-sec{
             margin:0 var(--grok-space-2, 8px);padding:0 var(--grok-space-3, 12px);
             height:40px;max-height:40px;min-height:0;border-radius:var(--grok-radius-lg, 12px);
@@ -3280,9 +3368,11 @@
         #${PANEL_ID} .gqp-reset-line,
         #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
-        #${PANEL_ID}.docked .is-compact .gqp-progress{height:6px;flex-shrink:0}
+        #${PANEL_ID}.docked .is-compact .gqp-progress{height:6px;flex-shrink:0;width:100%}
         #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 0 2px;background:transparent;border-color:transparent}
-        #${PANEL_ID}.docked .is-compact .gqp-usage-card{padding:0;margin:0;min-height:0}
+        #${PANEL_ID}.docked .is-compact .gqp-usage-card{
+            padding:0;margin:0;min-height:0;align-self:stretch;box-sizing:border-box
+        }
         #${PANEL_ID} [data-card]{cursor:pointer}
         #${PANEL_ID} .gqp-hint{font-size:10.5px;color:var(--hint);font-style:italic}
         #${PANEL_ID} .c-ok{color:var(--ok)} #${PANEL_ID} .c-warn{color:var(--warn)} #${PANEL_ID} .c-danger{color:var(--danger)}
