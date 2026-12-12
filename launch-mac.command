@@ -53,9 +53,9 @@ PY
 launch_registered() {
   local app_name="$1"
   local prefs="$2"
-  local status
-  status="$(check_profile "$prefs")"
-  if [[ "$status" != "OK" ]]; then
+  local profile_status
+  profile_status="$(check_profile "$prefs")"
+  if [[ "$profile_status" != "OK" ]]; then
     return 1
   fi
   osascript -e "tell application \"$app_name\" to quit" >/dev/null 2>&1 || true
