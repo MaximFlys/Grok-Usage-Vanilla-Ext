@@ -2384,8 +2384,9 @@
         return true;
     }
 
-    // Native sidebar Item tokens (grok.com :root). Prefer live CSS vars / a
-    // sibling nav row over inventing a one-off pill size.
+    // Native sidebar Item tokens (grok.com :root). Height is always the Item
+    // token (40px) — never copy 52px two-line bot rows. Prefer a live sibling
+    // nav row for horizontal inset / radius; otherwise inset from the column.
     function cssVarPx(name, fallback) {
         const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
         const n = parseFloat(raw);
@@ -2393,6 +2394,8 @@
     }
 
     function nativeRowTokens() {
+        // Read from :root only. A local --grok-row-height:52px on bot rows must
+        // not leak into the Usage pill.
         return {
             height: cssVarPx('--grok-row-height', 40),
             padInline: cssVarPx('--grok-space-3', 12),
@@ -2404,33 +2407,54 @@
     function pillPainter(el) {
         let node = el;
         let depth = 0;
-        while (node && depth < 4) {
+        let best = null;
+        while (node && depth < 5) {
             const s = getComputedStyle(node);
             const rad = parseFloat(s.borderTopLeftRadius) || 0;
             const box = node.getBoundingClientRect();
-            if (rad >= 8 && box.height >= 28 && box.height <= 56 && box.width >= 120) return node;
+            // Prefer the element that paints the rounded hover fill.
+            if (rad >= 8 && box.height >= 32 && box.height <= 44 && box.width >= 120) {
+                best = node;
+                break;
+            }
             node = node.parentElement;
             depth += 1;
         }
-        return el;
+        return best || el;
+    }
+
+    function isStandardItemRow(el, tokens, columnBox) {
+        if (!el) return false;
+        const box = el.getBoundingClientRect();
+        if (box.width < 120) return false;
+        // Reject 52px bot/agent rows and anything outside Item height.
+        if (Math.abs(box.height - tokens.height) > 1.5) return false;
+        if (columnBox && columnBox.width > 0) {
+            const insetL = box.left - columnBox.left;
+            const insetR = columnBox.right - box.right;
+            // Native section inset is ~8px. Full-bleed rows are too wide.
+            if (insetL < 4 || insetR < 4 || insetL > 20 || insetR > 20) return false;
+        }
+        return true;
     }
 
     // Prefer a real sidebar nav row (selected Item, /c/ chat, labelled control)
-    // so height / padding / radius / inset match what grok.com paints.
+    // so inset / radius match what grok.com paints. Height stays on the token.
     function findNativeNavRow(column) {
         const root = column || findSidebar();
         if (!root) return null;
         const tokens = nativeRowTokens();
+        const columnBox = root.getBoundingClientRect();
         const picks = [];
 
         const selected = root.querySelectorAll('[data-selected="true"]');
         for (let i = 0; i < selected.length && i < 8; i++) picks.push(selected[i]);
 
         const chats = root.querySelectorAll('a[href^="/c/"], a[href*="/c/"]');
-        for (let i = 0; i < chats.length && i < 8; i++) picks.push(chats[i]);
+        for (let i = 0; i < chats.length && i < 12; i++) picks.push(chats[i]);
 
-        const labelled = root.querySelectorAll('button, a, [role="link"], [role="menuitem"]');
-        for (let i = 0; i < labelled.length && picks.length < 24; i++) {
+        const labelled = root.querySelectorAll('button, a, [role="link"], [role="menuitem"], [data-sidebar-item]');
+        for (let i = 0; i < labelled.length && picks.length < 32; i++) {
             const el = labelled[i];
             const t = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).toLowerCase();
             if (/new chat|search|projects|spaces|library|history|archived|imagine|新对话|搜索|项目/.test(t)) {
@@ -2441,19 +2465,20 @@
         let best = null;
         let bestScore = -1;
         const seen = new Set();
+        const host = getHost();
         for (let i = 0; i < picks.length; i++) {
             const painter = pillPainter(picks[i]);
-            if (!painter || seen.has(painter) || painter.id === HOST_ID || painter.contains(getHost())) continue;
+            if (!painter || seen.has(painter) || painter.id === HOST_ID) continue;
+            if (host && (painter === host || painter.contains(host) || host.contains(painter))) continue;
             seen.add(painter);
-            const box = painter.getBoundingClientRect();
-            if (box.width < 120 || box.height < 28 || box.height > 56) continue;
+            if (!isStandardItemRow(painter, tokens, columnBox)) continue;
             const style = getComputedStyle(painter);
             const rad = parseFloat(style.borderTopLeftRadius) || 0;
-            const hDelta = Math.abs(box.height - tokens.height);
-            let score = 100 - hDelta;
-            if (painter.getAttribute('data-selected') === 'true') score += 40;
+            const box = painter.getBoundingClientRect();
+            const insetL = box.left - columnBox.left;
+            let score = 100 - Math.abs(insetL - tokens.inset);
+            if (painter.getAttribute('data-selected') === 'true') score += 30;
             if (rad >= 8) score += 20;
-            if (hDelta <= 2) score += 15;
             if (score > bestScore) {
                 best = painter;
                 bestScore = score;
@@ -2464,48 +2489,39 @@
 
     function nativeNavFrame(column, host) {
         const tokens = nativeRowTokens();
-        const row = findNativeNavRow(column);
+        // Pin to standard Item height (40). Never copy 52px bot/agent rows.
+        const height = Math.min(40, Math.max(36, tokens.height || 40));
         const hostBox = host.getBoundingClientRect();
+        const colEl = column || host.parentElement;
+        const colBox = colEl ? colEl.getBoundingClientRect() : hostBox;
+        const row = findNativeNavRow(column);
+
+        let left = colBox.left + tokens.inset;
+        let right = colBox.right - tokens.inset;
+        let radius = tokens.radius + 'px';
+        let source = 'token';
+
         if (row) {
-            const style = getComputedStyle(row);
             const box = row.getBoundingClientRect();
-            const height = Math.round(box.height) || tokens.height;
-            const padL = Math.round(parseFloat(style.paddingLeft) || tokens.padInline);
-            const padR = Math.round(parseFloat(style.paddingRight) || tokens.padInline);
-            const padT = Math.round(parseFloat(style.paddingTop) || 0);
-            const padB = Math.round(parseFloat(style.paddingBottom) || 0);
-            const radius = style.borderTopLeftRadius && style.borderTopLeftRadius !== '0px'
-                ? style.borderTopLeftRadius
-                : (tokens.radius + 'px');
-            return {
-                height,
-                padL,
-                padR,
-                padT,
-                padB,
-                radius,
-                // Align the Usage pill to the sampled nav row's highlight box.
-                marginL: Math.max(0, Math.round(box.left - hostBox.left)),
-                marginR: Math.max(0, Math.round(hostBox.right - box.right)),
-                source: 'row',
-            };
+            const style = getComputedStyle(row);
+            left = box.left;
+            right = box.right;
+            if (style.borderTopLeftRadius && style.borderTopLeftRadius !== '0px') {
+                radius = style.borderTopLeftRadius;
+            }
+            source = 'row';
         }
-        // No sibling row yet: use grok.com tokens, but don't double-count an
-        // already-padded host parent (sidebar sections use --grok-space-2).
-        const parent = host.parentElement;
-        const parentStyle = parent ? getComputedStyle(parent) : null;
-        const parentPadL = parentStyle ? (parseFloat(parentStyle.paddingLeft) || 0) : 0;
-        const parentPadR = parentStyle ? (parseFloat(parentStyle.paddingRight) || 0) : 0;
+
         return {
-            height: tokens.height,
+            height,
             padL: tokens.padInline,
             padR: tokens.padInline,
             padT: 0,
             padB: 0,
-            radius: tokens.radius + 'px',
-            marginL: Math.max(0, Math.round(tokens.inset - parentPadL)),
-            marginR: Math.max(0, Math.round(tokens.inset - parentPadR)),
-            source: 'token',
+            radius,
+            marginL: Math.max(0, Math.round(left - hostBox.left)),
+            marginR: Math.max(0, Math.round(hostBox.right - right)),
+            source,
         };
     }
 
@@ -2526,8 +2542,12 @@
         sec.dataset.gqpFrame = key;
         sec.style.marginLeft = frame.marginL + 'px';
         sec.style.marginRight = frame.marginR + 'px';
+        sec.style.marginTop = '0';
+        sec.style.marginBottom = '0';
         sec.style.padding = frame.padT + 'px ' + frame.padR + 'px ' + frame.padB + 'px ' + frame.padL + 'px';
         sec.style.height = frame.height + 'px';
+        sec.style.maxHeight = frame.height + 'px';
+        sec.style.minHeight = '0';
         sec.style.borderRadius = frame.radius;
         sec.style.boxSizing = 'border-box';
         if (column && !sidebarFrameObserver && typeof ResizeObserver === 'function') {
@@ -3184,8 +3204,8 @@
             width:100%;min-width:0;max-width:none;
             background:transparent;border:none;border-radius:0;box-shadow:none
         }
-        #${PANEL_ID} .pheader{display:none}
-        #${PANEL_ID}.docked .pheader{cursor:default;gap:4px;padding:8px 2px 4px;background:transparent;border-bottom:none}
+        #${PANEL_ID} .pheader{display:none!important}
+        #${PANEL_ID}.docked .pheader{display:none!important;cursor:default;gap:4px;padding:0;background:transparent;border-bottom:none}
         #${PANEL_ID}.docked .badge{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 7px;font-size:10.5px}
         #${PANEL_ID}.docked .hbtns button{padding:2px 4px}
         #${PANEL_ID}.docked .pbody{padding:0}
@@ -3231,20 +3251,21 @@
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
-        /* Docked Usage pill mirrors grok.com sidebar Item geometry:
-           height --grok-row-height, padding-inline --grok-space-3, radius --grok-radius-lg,
-           horizontal inset --grok-space-2 (or measured sibling nav row via syncUsageFrame). */
+        /* Docked Usage pill = grok.com sidebar Item (40×12 radius, 12px pad, ~8px inset).
+           Height is locked to the root token; syncUsageFrame aligns inset to a live row. */
         #${PANEL_ID}.docked .gqp-usage-sec{
-            /* Horizontal margin is applied by syncUsageFrame so we do not double
-               an already-padded sidebar section (--grok-space-2). */
-            margin:0;padding:0 var(--grok-space-3, 12px);
-            height:var(--grok-row-height, 40px);border-radius:var(--grok-radius-lg, 12px);
-            box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:2px;
+            margin:0 var(--grok-space-2, 8px);padding:0 var(--grok-space-3, 12px);
+            height:40px;max-height:40px;min-height:0;border-radius:var(--grok-radius-lg, 12px);
+            box-sizing:border-box;display:flex;flex-direction:row;align-items:center;gap:8px;
             overflow:hidden;cursor:pointer;background-color:transparent;position:relative;
             transition:background-color .15s ease,color .15s ease
         }
-        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0;margin-bottom:0;line-height:20px}
-        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:0;gap:8px;min-height:0}
+        #${PANEL_ID}.docked .gqp-section.gqp-usage-sec{margin-bottom:0}
+        #${PANEL_ID}.docked .gqp-sec-title{
+            padding-left:0;margin-bottom:0;font-size:15px;font-weight:500;line-height:22.5px;
+            letter-spacing:normal;color:var(--grok-text-toolbar, color-mix(in srgb,var(--text) 43.9%,transparent))
+        }
+        #${PANEL_ID}.docked .gqp-sec-head{margin:0;gap:8px;min-width:0;flex:1;align-items:center}
         #${PANEL_ID}.docked .gqp-usage-sec:hover{
             background-color:var(--grok-bg-hover, color-mix(in srgb, var(--grok-base-wash, #fff) 5%, transparent))
         }
@@ -3256,14 +3277,21 @@
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
+        #${PANEL_ID}.docked .gqp-sec-brief{font-size:13px;font-weight:500;color:var(--grok-text-toolbar, var(--sub))}
         #${PANEL_ID} .gqp-usage-hero,
         #${PANEL_ID} .gqp-products,
         #${PANEL_ID} .gqp-reset-line,
         #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
-        #${PANEL_ID}.docked .is-compact .gqp-progress{height:6px;flex-shrink:0}
+        /* Thin meter along the bottom edge of the 40px Item row (not a second content block). */
+        #${PANEL_ID}.docked .gqp-usage-card{
+            position:absolute;left:var(--grok-space-3, 12px);right:var(--grok-space-3, 12px);
+            bottom:7px;padding:0;margin:0;min-height:0;border:none;background:transparent!important;
+            border-color:transparent!important;box-shadow:none;pointer-events:none
+        }
+        #${PANEL_ID}.docked .is-compact .gqp-progress{height:2px;flex-shrink:0;opacity:.9}
         #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 0 2px;background:transparent;border-color:transparent}
-        #${PANEL_ID}.docked .is-compact .gqp-usage-card{padding:0;margin:0;min-height:0}
+        #${PANEL_ID}.docked .is-compact .gqp-usage-card{padding:0}
         #${PANEL_ID} [data-card]{cursor:pointer}
         #${PANEL_ID} .gqp-hint{font-size:10.5px;color:var(--hint);font-style:italic}
         #${PANEL_ID} .c-ok{color:var(--ok)} #${PANEL_ID} .c-warn{color:var(--warn)} #${PANEL_ID} .c-danger{color:var(--danger)}
