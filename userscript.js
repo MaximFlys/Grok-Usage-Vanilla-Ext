@@ -2384,140 +2384,129 @@
         return true;
     }
 
-    function frameDiagnostic() {
-        const sidebar = findSidebar();
-        const root = sidebar || document;
-        const c1 = document.querySelectorAll('a[href^="/c/"]').length;
-        const c2 = document.querySelectorAll('a[href*="/c/"]').length;
-        const inRoot = root.querySelectorAll('a[href*="/c/"]').length;
-        const bits = ['c1=' + c1, 'c2=' + c2, 'in=' + inRoot, 'side=' + (sidebar ? (sidebar.id || sidebar.tagName) : 'none')];
-        const anchors = root.querySelectorAll('a');
-        const hrefs = [];
-        for (let i = 0; i < anchors.length && hrefs.length < 5; i++) {
-            const h = anchors[i].getAttribute('href') || '';
-            if (!h || h.charAt(0) === '#') continue;
-            hrefs.push(h.slice(0, 48));
-        }
-        bits.push('hrefs=' + hrefs.join(','));
-        const titled = root.querySelectorAll('a, button, [role="link"]');
-        for (let i = 0; i < titled.length; i++) {
-            const el = titled[i];
-            const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
-            if (label.indexOf('Grok TOS') === -1 && label.indexOf('Solving Triangle') === -1) continue;
-            const r = el.getBoundingClientRect();
-            bits.push('hit=' + el.tagName + ' h=' + Math.round(r.height) + ' w=' + Math.round(r.width) + ' role=' + (el.getAttribute('role') || ''));
-            const kids = el.querySelectorAll('span, div, p');
-            bits.push('kids=' + kids.length);
-            if (kids.length) {
-                const s = getComputedStyle(kids[0]);
-                bits.push('k0=' + s.textOverflow + '/' + s.overflowX + '/' + s.paddingLeft + '/' + s.paddingRight);
-            }
-            const rs = getComputedStyle(el);
-            bits.push('rowpad=' + rs.paddingLeft + '/' + rs.paddingRight + ' rad=' + rs.borderTopLeftRadius + ' ov=' + rs.overflowX);
-            break;
-        }
-        return bits.join(' ').slice(0, 420);
+    // Native sidebar Item tokens (grok.com :root). Prefer live CSS vars / a
+    // sibling nav row over inventing a one-off pill size.
+    function cssVarPx(name, fallback) {
+        const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const n = parseFloat(raw);
+        return Number.isFinite(n) ? n : fallback;
     }
 
-    // The chat row is the rounded highlight. The title inside it is shorter,
-    // leaving a gap on each side. The usage highlight uses the row. The label,
-    // the percent, and the bar use the title's gaps, so a vertical line from
-    // either end of a chat preview meets them.
-    function chatPreviewFrame(column) {
-        const root = column || findSidebar() || document;
-        const links = root.querySelectorAll('a[href^="/c/"]');
+    function nativeRowTokens() {
+        return {
+            height: cssVarPx('--grok-row-height', 40),
+            padInline: cssVarPx('--grok-space-3', 12),
+            radius: cssVarPx('--grok-radius-lg', 12),
+            inset: cssVarPx('--grok-space-2', 8),
+        };
+    }
+
+    function pillPainter(el) {
+        let node = el;
+        let depth = 0;
+        while (node && depth < 4) {
+            const s = getComputedStyle(node);
+            const rad = parseFloat(s.borderTopLeftRadius) || 0;
+            const box = node.getBoundingClientRect();
+            if (rad >= 8 && box.height >= 28 && box.height <= 56 && box.width >= 120) return node;
+            node = node.parentElement;
+            depth += 1;
+        }
+        return el;
+    }
+
+    // Prefer a real sidebar nav row (selected Item, /c/ chat, labelled control)
+    // so height / padding / radius / inset match what grok.com paints.
+    function findNativeNavRow(column) {
+        const root = column || findSidebar();
+        if (!root) return null;
+        const tokens = nativeRowTokens();
+        const picks = [];
+
+        const selected = root.querySelectorAll('[data-selected="true"]');
+        for (let i = 0; i < selected.length && i < 8; i++) picks.push(selected[i]);
+
+        const chats = root.querySelectorAll('a[href^="/c/"], a[href*="/c/"]');
+        for (let i = 0; i < chats.length && i < 8; i++) picks.push(chats[i]);
+
+        const labelled = root.querySelectorAll('button, a, [role="link"], [role="menuitem"]');
+        for (let i = 0; i < labelled.length && picks.length < 24; i++) {
+            const el = labelled[i];
+            const t = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).toLowerCase();
+            if (/new chat|search|projects|spaces|library|history|archived|imagine|新对话|搜索|项目/.test(t)) {
+                picks.push(el);
+            }
+        }
+
         let best = null;
-        const limit = Math.min(links.length, 16);
-        for (let i = 0; i < limit; i++) {
-            let node = links[i];
-            let row = null;
-            let box = null;
-            while (node && node !== root && node !== document.body) {
-                const next = node.getBoundingClientRect();
-                if (next.height >= 32 && next.height <= 56 && next.width >= 120) {
-                    row = node;
-                    box = next;
-                }
-                node = node.parentElement;
+        let bestScore = -1;
+        const seen = new Set();
+        for (let i = 0; i < picks.length; i++) {
+            const painter = pillPainter(picks[i]);
+            if (!painter || seen.has(painter) || painter.id === HOST_ID || painter.contains(getHost())) continue;
+            seen.add(painter);
+            const box = painter.getBoundingClientRect();
+            if (box.width < 120 || box.height < 28 || box.height > 56) continue;
+            const style = getComputedStyle(painter);
+            const rad = parseFloat(style.borderTopLeftRadius) || 0;
+            const hDelta = Math.abs(box.height - tokens.height);
+            let score = 100 - hDelta;
+            if (painter.getAttribute('data-selected') === 'true') score += 40;
+            if (rad >= 8) score += 20;
+            if (hDelta <= 2) score += 15;
+            if (score > bestScore) {
+                best = painter;
+                bestScore = score;
             }
-            if (!row) continue;
-            // Glyphs, then cut at the tightest overflow box (the ellipsis), so a
-            // wider row wrapper does not pull the bar past the chat title.
-            let textBox = null;
-            const range = document.createRange();
-            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, null);
-            let textNode = walker.nextNode();
-            while (textNode) {
-                const parent = textNode.parentElement;
-                const raw = textNode.nodeValue || '';
-                const nestedButton = parent && parent.closest('button');
-                if (!parent || raw.trim().length < 2 || parent.closest('svg')
-                    || (nestedButton && nestedButton !== row && row.contains(nestedButton))) {
-                    textNode = walker.nextNode();
-                    continue;
-                }
-                range.selectNodeContents(textNode);
-                const rects = range.getClientRects();
-                for (let n = 0; n < rects.length; n++) {
-                    const rect = rects[n];
-                    if (rect.height < 8 || rect.height > 32) continue;
-                    let left = rect.left;
-                    let right = rect.right;
-                    let clip = parent;
-                    while (clip && clip !== row.parentElement) {
-                        const style = getComputedStyle(clip);
-                        const clips = style.textOverflow === 'ellipsis'
-                            || style.overflowX === 'hidden'
-                            || style.overflowX === 'clip';
-                        if (clips) {
-                            const cr = clip.getBoundingClientRect();
-                            const padL = parseFloat(style.paddingLeft) || 0;
-                            const padR = parseFloat(style.paddingRight) || 0;
-                            if (cr.left + padL > left) left = cr.left + padL;
-                            if (cr.right - padR < right) right = cr.right - padR;
-                        }
-                        clip = clip.parentElement;
-                    }
-                    if (left < box.left) left = box.left;
-                    if (right > box.right) right = box.right;
-                    const width = right - left;
-                    if (width < 48) continue;
-                    const leftGap = left - box.left;
-                    const rightGap = box.right - right;
-                    if (leftGap < 2 || leftGap > 48 || rightGap < 2 || rightGap > 96) continue;
-                    if (!textBox || width > textBox.width) textBox = { left, right, width };
-                }
-                textNode = walker.nextNode();
-            }
-            if (!textBox) {
-                const style = getComputedStyle(row);
-                const padL = parseFloat(style.paddingLeft) || 0;
-                const padR = parseFloat(style.paddingRight) || 0;
-                if (padL < 2 && padR < 2) continue;
-                textBox = {
-                    left: box.left + padL,
-                    right: box.right - padR,
-                    width: Math.max(0, box.width - padL - padR),
-                };
-            }
-            const fill = textBox.width;
-            if (best && fill <= best.fill) continue;
-            let radius = '';
-            let radiusNode = links[i];
-            while (radiusNode && radiusNode !== row.parentElement) {
-                const value = getComputedStyle(radiusNode).borderTopLeftRadius;
-                if (value && value !== '0px') { radius = value; break; }
-                radiusNode = radiusNode.parentElement;
-            }
-            best = {
-                fill,
-                box,
-                leftGap: textBox.left - box.left,
-                rightGap: box.right - textBox.right,
-                radius: radius || '10px',
-            };
         }
         return best;
+    }
+
+    function nativeNavFrame(column, host) {
+        const tokens = nativeRowTokens();
+        const row = findNativeNavRow(column);
+        const hostBox = host.getBoundingClientRect();
+        if (row) {
+            const style = getComputedStyle(row);
+            const box = row.getBoundingClientRect();
+            const height = Math.round(box.height) || tokens.height;
+            const padL = Math.round(parseFloat(style.paddingLeft) || tokens.padInline);
+            const padR = Math.round(parseFloat(style.paddingRight) || tokens.padInline);
+            const padT = Math.round(parseFloat(style.paddingTop) || 0);
+            const padB = Math.round(parseFloat(style.paddingBottom) || 0);
+            const radius = style.borderTopLeftRadius && style.borderTopLeftRadius !== '0px'
+                ? style.borderTopLeftRadius
+                : (tokens.radius + 'px');
+            return {
+                height,
+                padL,
+                padR,
+                padT,
+                padB,
+                radius,
+                // Align the Usage pill to the sampled nav row's highlight box.
+                marginL: Math.max(0, Math.round(box.left - hostBox.left)),
+                marginR: Math.max(0, Math.round(hostBox.right - box.right)),
+                source: 'row',
+            };
+        }
+        // No sibling row yet: use grok.com tokens, but don't double-count an
+        // already-padded host parent (sidebar sections use --grok-space-2).
+        const parent = host.parentElement;
+        const parentStyle = parent ? getComputedStyle(parent) : null;
+        const parentPadL = parentStyle ? (parseFloat(parentStyle.paddingLeft) || 0) : 0;
+        const parentPadR = parentStyle ? (parseFloat(parentStyle.paddingRight) || 0) : 0;
+        return {
+            height: tokens.height,
+            padL: tokens.padInline,
+            padR: tokens.padInline,
+            padT: 0,
+            padB: 0,
+            radius: tokens.radius + 'px',
+            marginL: Math.max(0, Math.round(tokens.inset - parentPadL)),
+            marginR: Math.max(0, Math.round(tokens.inset - parentPadR)),
+            source: 'token',
+        };
     }
 
     let sidebarFrameObserver = null;
@@ -2528,23 +2517,17 @@
         const sec = usageSection();
         if (!sec) return;
         const column = findSidebar();
-        const frame = chatPreviewFrame(column);
-        if (!frame) {
-            sec.setAttribute('aria-label', frameDiagnostic());
-            return;
-        }
-        const hostBox = host.getBoundingClientRect();
-        const left = Math.max(0, Math.round(frame.box.left - hostBox.left));
-        const right = Math.max(0, Math.round(hostBox.right - frame.box.right));
-        const padL = Math.max(0, Math.round(frame.leftGap));
-        const padR = Math.max(0, Math.round(frame.rightGap));
-        const key = left + ',' + right + ',' + padL + ',' + padR + ',' + frame.radius;
-        sec.setAttribute('aria-label', 'aligned ' + key);
+        const frame = nativeNavFrame(column, host);
+        const key = [
+            frame.marginL, frame.marginR, frame.padT, frame.padR, frame.padB, frame.padL,
+            frame.height, frame.radius, frame.source,
+        ].join(',');
         if (sec.dataset.gqpFrame === key) return;
         sec.dataset.gqpFrame = key;
-        sec.style.marginLeft = left + 'px';
-        sec.style.marginRight = right + 'px';
-        sec.style.padding = '6px ' + padR + 'px 6px ' + padL + 'px';
+        sec.style.marginLeft = frame.marginL + 'px';
+        sec.style.marginRight = frame.marginR + 'px';
+        sec.style.padding = frame.padT + 'px ' + frame.padR + 'px ' + frame.padB + 'px ' + frame.padL + 'px';
+        sec.style.height = frame.height + 'px';
         sec.style.borderRadius = frame.radius;
         sec.style.boxSizing = 'border-box';
         if (column && !sidebarFrameObserver && typeof ResizeObserver === 'function') {
@@ -3248,19 +3231,28 @@
         #${PANEL_ID} .gqp-section:last-child{margin-bottom:2px}
         #${PANEL_ID} .gqp-sec-title{font-family:"X-VF",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:525;letter-spacing:.0077em;line-height:20px;text-transform:none;color:color-mix(in srgb,var(--text) 43.9%,transparent);margin-bottom:7px;padding-left:1px}
         #${PANEL_ID} .gqp-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;cursor:pointer}
-        /* Margins and padding are set from a chat row in syncUsageFrame.
-           The highlight is the row. Usage, the percent, and the bar share the title. */
-        #${PANEL_ID}.docked .gqp-usage-sec{margin:0;padding:6px 12px;border-radius:10px;cursor:pointer;background-color:transparent;position:relative;transition:background-color .15s ease,color .15s ease}
-        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0}
-        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:4px}
+        /* Docked Usage pill mirrors grok.com sidebar Item geometry:
+           height --grok-row-height, padding-inline --grok-space-3, radius --grok-radius-lg,
+           horizontal inset --grok-space-2 (or measured sibling nav row via syncUsageFrame). */
+        #${PANEL_ID}.docked .gqp-usage-sec{
+            /* Horizontal margin is applied by syncUsageFrame so we do not double
+               an already-padded sidebar section (--grok-space-2). */
+            margin:0;padding:0 var(--grok-space-3, 12px);
+            height:var(--grok-row-height, 40px);border-radius:var(--grok-radius-lg, 12px);
+            box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:2px;
+            overflow:hidden;cursor:pointer;background-color:transparent;position:relative;
+            transition:background-color .15s ease,color .15s ease
+        }
+        #${PANEL_ID}.docked .gqp-sec-title{padding-left:0;margin-bottom:0;line-height:20px}
+        #${PANEL_ID}.docked .gqp-sec-head{margin-bottom:0;gap:8px;min-height:0}
         #${PANEL_ID}.docked .gqp-usage-sec:hover{
-            background-color:var(--grok-bg-hover, color-mix(in srgb, #fff 6%, transparent))
+            background-color:var(--grok-bg-hover, color-mix(in srgb, var(--grok-base-wash, #fff) 5%, transparent))
         }
         #${PANEL_ID}.docked .gqp-usage-sec:active{
-            background-color:var(--grok-bg-active, color-mix(in srgb, #fff 10%, transparent))
+            background-color:var(--grok-sidebar-selected-fill, var(--grok-bg-active, color-mix(in srgb, var(--grok-base-wash, #fff) 7%, transparent)))
         }
         #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-title,
-        #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-brief{color:var(--text)}
+        #${PANEL_ID}.docked .gqp-usage-sec:hover .gqp-sec-brief{color:var(--grok-text-primary, var(--text))}
         #${PANEL_ID} .gqp-sec-head .gqp-sec-title{margin-bottom:0;flex:1;min-width:0}
         #${PANEL_ID} .gqp-sec-brief{display:none;font-size:14px;font-weight:600;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
         #${PANEL_ID} .is-compact .gqp-sec-brief{display:inline}
@@ -3269,7 +3261,9 @@
         #${PANEL_ID} .gqp-reset-line,
         #${PANEL_ID} .gqp-usage-card .gqp-hint{display:none!important}
         #${PANEL_ID} .is-compact .gqp-progress{height:8px}
+        #${PANEL_ID}.docked .is-compact .gqp-progress{height:6px;flex-shrink:0}
         #${PANEL_ID} .is-compact .gqp-usage-card{padding:0 0 2px;background:transparent;border-color:transparent}
+        #${PANEL_ID}.docked .is-compact .gqp-usage-card{padding:0;margin:0;min-height:0}
         #${PANEL_ID} [data-card]{cursor:pointer}
         #${PANEL_ID} .gqp-hint{font-size:10.5px;color:var(--hint);font-style:italic}
         #${PANEL_ID} .c-ok{color:var(--ok)} #${PANEL_ID} .c-warn{color:var(--warn)} #${PANEL_ID} .c-danger{color:var(--danger)}
